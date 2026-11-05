@@ -39,6 +39,35 @@ class GrpcTransportTest extends TestCase
     }
 
     #[Test]
+    public function credentialsAreRefusedOnAPlaintextChannel(): void
+    {
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('plaintext gRPC channel');
+        new GrpcTransport(['127.0.0.1:2379'], ['auth' => ['user' => 'u', 'password' => 'p']]);
+    }
+
+    #[Test]
+    public function credentialsAreAcceptedOnTls(): void
+    {
+        $transport = new GrpcTransport(['127.0.0.1:2379'], [
+            'scheme' => 'https',
+            'auth' => ['user' => 'u', 'password' => 'p'],
+        ]);
+
+        self::assertSame('127.0.0.1:2379', $transport->getCurrentEndpoint());
+    }
+
+    #[Test]
+    public function explicitAuthenticateIsRefusedOnAPlaintextChannel(): void
+    {
+        $transport = new GrpcTransport(['127.0.0.1:2379']);
+
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('plaintext gRPC channel');
+        $transport->send('/v3/auth/authenticate', ['name' => 'u', 'password' => 'p']);
+    }
+
+    #[Test]
     public function sendSaysWhatIsMissingWithoutExtGrpc(): void
     {
         if (extension_loaded('grpc')) {
@@ -366,6 +395,10 @@ final class MessageBuildingTransport implements TransportInterface
     public function sendStream(string $path, callable $onBlob, ?float $timeout = null): void
     {
         $this->paths[] = $path;
+
+        // snapshot()/snapshotTo() insist on a matching sha256 trailer.
+        $payload = 'bbolt-test-dump' . str_repeat("\x00", 32);
+        $onBlob($payload . hash('sha256', $payload, true));
     }
 
     public function watch(string $key, string $rangeEnd, int $startRevision, callable $onEvent, array $options = []): void

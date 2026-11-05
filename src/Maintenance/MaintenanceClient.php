@@ -21,6 +21,12 @@ class MaintenanceClient
     /** etcd's AlarmType enum: the gateway sends the name, a caller may pass either. */
     private const ALARM_TYPES = ['NONE' => 0, 'NOSPACE' => 1, 'CORRUPT' => 2];
 
+    /**
+     * Hard cap for snapshot(): a larger dump is refused before it can grow
+     * until PHP's memory limit kills the process. snapshotTo() has no cap.
+     */
+    public const MAX_SNAPSHOT_BYTES = 268435456;   // 256 MiB
+
     private TransportInterface $transport;
 
     public function __construct(TransportInterface $transport)
@@ -150,23 +156,33 @@ class MaintenanceClient
     /**
      * Download a snapshot of the etcd database into a string.
      *
-     * The transport reassembles the streamed base64 frames, so this is a whole
-     * bbolt database file — the bytes `etcdctl snapshot save` writes, with the
-     * stream's trailing 32-byte sha256 of everything before it included. Write
-     * it to disk as-is; `etcdutl snapshot restore` verifies that trailer (and
-     * refuses a file without one, unless --skip-hash-check is passed).
+     * The transport streams the base64 frames out as they arrive, so this is a
+     * whole bbolt database file — the bytes `etcdctl snapshot save` writes, with
+     * the stream's trailing 32-byte sha256 of everything before it included.
+     * Write it to disk as-is; `etcdutl snapshot restore` verifies that trailer
+     * (and refuses a file without one, unless --skip-hash-check is passed).
      *
-     * The whole database is held in memory here, so on a multi-gigabyte one this
-     * exhausts the process memory limit: use snapshotTo() instead, which streams
-     * the same bytes to a file in constant memory.
+     * The result still has to fit in a PHP string, so a dump over $maxBytes is
+     * refused instead of growing until the process hits its memory limit. Use
+     * snapshotTo() for a dump of any size: it streams the same bytes to disk in
+     * constant memory.
      *
      * @param ?float $timeout per-call timeout in seconds; null allows this call 300s
+     * @param int    $maxBytes refuse a payload larger than this (default 256 MiB);
+     *                         also capped to the remaining memory_limit
      */
-    public function snapshot(?float $timeout = null): string
+    public function snapshot(?float $timeout = null, int $maxBytes = self::MAX_SNAPSHOT_BYTES): string
     {
+        $bytes = '';
+        $limit = self::snapshotByteLimit($maxBytes);
         // A database dump is arbitrarily large; default to 5 minutes rather
         // than the request timeout meant for point queries.
-        $bytes = $this->transport->sendRaw('/v3/maintenance/snapshot', $timeout ?? 300.0);
+        $this->transport->sendStream('/v3/maintenance/snapshot', static function (string $blob) use (&$bytes, $limit): void {
+            $bytes .= $blob;
+            if (strlen($bytes) > $limit) {
+                throw new EtcdException("Snapshot exceeds {$limit} bytes; refusing to buffer it. Use snapshotTo() to stream it to disk.");
+            }
+        }, $timeout ?? 300.0);
 
         // The payload ends with the sha256 of everything before it. A body cut
         // short still looks like a database (bbolt header and all) and
@@ -176,6 +192,32 @@ class MaintenanceClient
         self::assertHashTrailer($bytes);
 
         return $bytes;
+    }
+
+    /**
+     * The caller's cap, lowered to half the memory_limit still available: a
+     * 256 MiB string under PHP's default 128M limit would OOM before the cap
+     * ever fired.
+     */
+    private static function snapshotByteLimit(int $maxBytes): int
+    {
+        $ini = ini_get('memory_limit');
+        if (!is_string($ini) || $ini === '' || $ini === '-1') {
+            return $maxBytes;
+        }
+        $value = (int) $ini;
+        $bytes = match (strtolower(substr($ini, -1))) {
+            'g' => $value * 1024 ** 3,
+            'm' => $value * 1024 ** 2,
+            'k' => $value * 1024,
+            default => $value,
+        };
+        if ($bytes <= 0) {
+            return $maxBytes;
+        }
+        $headroom = max(0, $bytes - memory_get_usage(true));
+
+        return max(1, min($maxBytes, (int) ($headroom / 2)));
     }
 
     /**

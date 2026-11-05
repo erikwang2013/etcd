@@ -32,6 +32,44 @@ class HttpTransportTest extends TestCase
         self::assertInstanceOf(HttpTransport::class, $transport);
     }
 
+    public function testExplicitAuthenticateIsRefusedOverPlaintext(): void
+    {
+        $transport = $this->transport();
+
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('Refusing to send etcd credentials over plaintext HTTP');
+        $transport->send('/v3/auth/authenticate', ['name' => 'u', 'password' => 'p']);
+    }
+
+    public function testAuthTokenContainingCrlfIsRefused(): void
+    {
+        $mocks = new PsrHttpMocks();
+        $mocks->queue(200, json_encode(['token' => "tok\r\nX-Injected: 1"]));
+        $transport = $this->transport(['scheme' => 'https']);
+        $transport->setHttpClient($mocks->client(), $mocks->requestFactory(), $mocks->streamFactory());
+
+        $transport->send('/v3/auth/authenticate', ['name' => 'u', 'password' => 'p']);
+
+        $this->expectException(AuthException::class);
+        $transport->send('/v3/kv/range', ['key' => 'x']);
+    }
+
+    public function testOversizedWatchFrameIsRefused(): void
+    {
+        $transport = $this->transport();
+        // One byte over the 16 MiB cap, with no newline: the buffer would keep
+        // growing until the server OOMs the process without this guard.
+        $buffer = str_repeat('x', 16 * 1024 * 1024 + 1);
+        $revision = 0;
+        $consume = new \ReflectionMethod(HttpTransport::class, 'consumeLines');
+
+        $this->expectException(EtcdException::class);
+        $this->expectExceptionMessage('refusing to buffer');
+
+        $args = [&$buffer, [], static function (): void {}, &$revision];
+        $consume->invokeArgs($transport, $args);
+    }
+
     public function testSendSendsPostRequestWithHeadersAndBody(): void
     {
         $mocks = new PsrHttpMocks();
@@ -166,6 +204,37 @@ class HttpTransportTest extends TestCase
         $this->expectException(EtcdException::class);
         $this->expectExceptionMessage('HTTP 500');
         $transport->sendRaw('/v3/lease/leases');
+    }
+
+    public function testSendStreamReadsThePsr18BodyAsAStream(): void
+    {
+        $mocks = new PsrHttpMocks();
+        $frames = json_encode(['result' => ['blob' => base64_encode('part-1')]]) . "\n"
+            . json_encode(['result' => ['blob' => base64_encode('part-2')]]) . "\n";
+        $mocks->queue(200, $frames);
+        $transport = $this->transport();
+        $transport->setHttpClient($mocks->client(), $mocks->requestFactory(), $mocks->streamFactory());
+
+        $blobs = [];
+        $transport->sendStream('/v3/maintenance/snapshot', static function (string $blob) use (&$blobs): void {
+            $blobs[] = $blob;
+        });
+
+        self::assertSame(['part-1', 'part-2'], $blobs);
+        self::assertSame('{}', $mocks->lastRequest()[3]);
+    }
+
+    public function testSendStreamThrowsOnPsr18HttpError(): void
+    {
+        $mocks = new PsrHttpMocks();
+        $mocks->queue(500, 'server error');
+        $transport = $this->transport();
+        $transport->setHttpClient($mocks->client(), $mocks->requestFactory(), $mocks->streamFactory());
+
+        $this->expectException(EtcdException::class);
+        $this->expectExceptionMessage('HTTP 500');
+        $transport->sendStream('/v3/maintenance/snapshot', static function (): void {
+        });
     }
 
     // --- native driver selection: curl, then PHP's stream wrapper, then advice ---

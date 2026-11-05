@@ -43,13 +43,13 @@ PURPLE = "#a78bfa"
 SKY = "#7dd3fc"
 ORANGE = "#fb923c"
 
-FONT = ("Helvetica,Arial,'Noto Sans','Noto Sans CJK SC','Noto Sans Devanagari','Noto Sans Bengali',"
-        "'Noto Sans Arabic','Lohit Devanagari','PingFang SC','Microsoft YaHei',sans-serif")
-MONO = "'DejaVu Sans Mono',Menlo,Consolas,'Noto Sans Mono CJK SC',monospace"
-MF = 0.602     # monospace advance, exact for DejaVu Sans Mono / Menlo
+FONT = ("'Liberation Sans','Noto Sans','Noto Sans CJK SC','Noto Sans Devanagari','Noto Sans Bengali',"
+        "'Noto Sans Arabic','Lohit Devanagari','DejaVu Sans',sans-serif")
+MONO = "'DejaVu Sans Mono','Noto Sans Mono','Liberation Mono','Noto Sans Mono CJK SC',monospace"
+MF = 0.602     # monospace advance, exact for DejaVu Sans Mono
 AF = None      # None = measure sans text with the per-character table below
 
-# Helvetica/Arial advance widths (em/1000). A flat "average character" factor
+# Liberation Sans advance widths (em/1000). A flat "average character" factor
 # over-measured real prose by 25%+, which wrapped text early and truncated
 # single-line labels that would have fitted.
 _ADV: dict[str, float] = {}
@@ -318,7 +318,7 @@ def s(key: str) -> str:
 # ------------------------------------------------------------- text metrics
 def sw(text: str, size: float, factor: float | None = AF) -> float:
     """Advance width in user units. CJK/kana/hangul are exactly 1em; Latin uses
-    the Helvetica table; a float ``factor`` switches to a flat per-character
+    the Liberation Sans table; a float ``factor`` switches to a flat per-character
     model (monospace, where every glyph advances by the same amount)."""
     if factor is not None:
         return size * factor * len(text)

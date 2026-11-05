@@ -64,7 +64,7 @@
     
     
     
-    .pill { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 21px; font-weight: 700; }
+    .pill { font-family: 'DejaVu Sans Mono', 'Noto Sans Mono', 'Liberation Mono', monospace; font-size: 21px; font-weight: 700; }
     /* 动画之外不依赖 CSS：静态样式均写在内联属性上，样式表被清洗时画面不塌 */</style>
 
   

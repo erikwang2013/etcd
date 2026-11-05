@@ -173,6 +173,9 @@ class GrpcTransport implements TransportInterface
         if (!empty($config['auth']['user'] ?? null)) {
             $this->username = (string) $config['auth']['user'];
             $this->password = (string) ($config['auth']['password'] ?? '');
+            if (($config['scheme'] ?? 'http') !== 'https') {
+                throw new ConnectionException('Refusing to send etcd credentials over a plaintext gRPC channel. Set scheme=https (ETCD_SCHEME=https) or leave auth empty.');
+            }
         }
     }
 
@@ -181,6 +184,12 @@ class GrpcTransport implements TransportInterface
      */
     public function send(string $path, array $body, ?float $timeout = null): array
     {
+        // Explicit authenticate() carries the password in the body; the
+        // constructor only covers credentials configured up front.
+        if ($path === '/v3/auth/authenticate' && ($this->config['scheme'] ?? 'http') !== 'https') {
+            throw new ConnectionException('Refusing to send etcd credentials over a plaintext gRPC channel. Set scheme=https (ETCD_SCHEME=https).');
+        }
+
         $request = self::request($path, $body);
         [$service, $method, , $responseClass] = self::UNARY[$path];
 
@@ -203,7 +212,8 @@ class GrpcTransport implements TransportInterface
     }
 
     /**
-     * The only caller is MaintenanceClient::snapshot(), whose RPC is a stream.
+     * Raw buffered responses are HTTP-only. MaintenanceClient::snapshot() now
+     * streams through sendStream(), so this remains for direct callers.
      */
     public function sendRaw(string $path, ?float $timeout = null): string
     {
@@ -463,14 +473,17 @@ class GrpcTransport implements TransportInterface
     public function getChannel(string $endpoint)
     {
         static $channels = [];
-        if (!isset($channels[$endpoint])) {
+        // Include the scheme: the channel is cached process-wide, so a
+        // plaintext client and a TLS client to the same host must not share one.
+        $key = $endpoint . '|' . ($this->config['scheme'] ?? 'http');
+        if (!isset($channels[$key])) {
             if (!class_exists('\Grpc\Channel')) {
                 throw new ConnectionException('gRPC extension not available. Install grpc/grpc or use HTTP transport.');
             }
-            $channels[$endpoint] = new \Grpc\Channel($endpoint, ['credentials' => $this->channelCredentials()]);
+            $channels[$key] = new \Grpc\Channel($endpoint, ['credentials' => $this->channelCredentials()]);
         }
 
-        return $channels[$endpoint];
+        return $channels[$key];
     }
 
     public function getCurrentEndpoint(): string

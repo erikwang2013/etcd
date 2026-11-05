@@ -4,23 +4,51 @@ on:
   push:
     branches: [main]
 
+# The workflow token is read-only by default; only the release job, which
+# pushes the tag and creates the release, gets contents: write.
 permissions:
-  contents: write
+  contents: read
+
+# Two pushes landing together must not compute and push the same tag: queue
+# release runs instead of cancelling the one that may be mid-tag.
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
 
 jobs:
-  release:
+  test:
+    name: Unit tests
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.3'
           coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      # A library has no lock file in git; audit what CI actually resolves.
+      - name: Audit dependencies
+        run: composer audit --no-interaction
+
+      - name: Run tests
+        run: vendor/bin/phpunit --bootstrap vendor/autoload.php tests/Unit --no-coverage
+
+  release:
+    name: Tag and release
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
 
       - name: Determine next version
         id: version
@@ -63,9 +91,6 @@ jobs:
           echo "prev=$latest" >> "$GITHUB_OUTPUT"
           echo "$latest -> v$next ($bump: $reason)"
 
-      - name: Run tests
-        run: composer install --no-interaction --prefer-dist && vendor/bin/phpunit --bootstrap vendor/autoload.php tests/Unit --no-coverage
-
       - name: Build changelog since previous release
         id: changelog
         run: |
@@ -85,7 +110,7 @@ jobs:
           git push origin "v${{ steps.version.outputs.version }}"
 
       - name: Create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: "v${{ steps.version.outputs.version }}"
           body: |

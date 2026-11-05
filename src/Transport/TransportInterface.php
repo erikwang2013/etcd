@@ -17,7 +17,8 @@ interface TransportInterface
     public function send(string $path, array $body, ?float $timeout = null): array;
 
     /**
-     * Send a request and return the raw response body (for binary endpoints like snapshot).
+     * Send a request and return the raw response body (for binary endpoints).
+     * Prefer sendStream() when the body may be larger than memory.
      */
     public function sendRaw(string $path, ?float $timeout = null): string;
 

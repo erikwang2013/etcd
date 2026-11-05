@@ -29,6 +29,13 @@ declare(strict_types=1);
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $raw  = (string) file_get_contents('php://input');
 
+// The client must surface a redirect, not follow it: following would replay
+// the auth header to whatever host the Location names.
+if ($path === '/v3/redirect') {
+    header('Location: http://127.0.0.1:1/elsewhere', true, 302);
+    exit;
+}
+
 /** Identities copied from the real cluster so tests can assert on them. */
 const CLUSTER_ID = '14841639068965178418';
 const MEMBER_ID  = '10276657743932975437';

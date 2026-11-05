@@ -36,7 +36,7 @@
     @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
     @keyframes pulse { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.6; } }
     @keyframes dash  { to { stroke-dashoffset: -52; } }
-    .pill { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 21px; font-weight: 700; }
+    .pill { font-family: 'DejaVu Sans Mono', 'Noto Sans Mono', 'Liberation Mono', monospace; font-size: 21px; font-weight: 700; }
     /* 动画之外不依赖 CSS：静态样式均写在内联属性上，样式表被清洗时画面不塌 */
     @media (prefers-reduced-motion: reduce) {
       .eye, .float, .pulse, .dash { animation: none; }

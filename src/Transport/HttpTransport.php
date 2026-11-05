@@ -112,6 +112,13 @@ class HttpTransport implements TransportInterface
     private const STREAM_READ_TIMEOUT_US = 200000;
 
     /**
+     * Largest NDJSON frame this transport will buffer. etcd's default max
+     * request is 1.5 MiB, so a 16 MiB frame is already abnormal; an endless
+     * line from a broken or hostile server must not grow the process forever.
+     */
+    private const MAX_FRAME_BYTES = 16 * 1024 * 1024;
+
+    /**
      * How long a watch keeps retrying while no endpoint answers.
      *
      * A count-based budget is useless here: a refused connection fails
@@ -147,6 +154,12 @@ class HttpTransport implements TransportInterface
      */
     public function send(string $path, array $body, ?float $timeout = null): array
     {
+        // The constructor refuses configured credentials over plaintext, but
+        // AuthClient::authenticate() can still post a password here directly.
+        if ($path === '/v3/auth/authenticate' && ($this->config['scheme'] ?? 'http') !== 'https') {
+            throw new ConnectionException('Refusing to send etcd credentials over plaintext HTTP. Set scheme=https (ETCD_SCHEME=https).');
+        }
+
         // The gateway unmarshals into a Go struct: an empty PHP array encodes as
         // `[]` and is rejected with "cannot unmarshal array into Go value of
         // type map[string]json.RawMessage". Zero-argument RPCs need `{}`.
@@ -212,6 +225,7 @@ class HttpTransport implements TransportInterface
             if ($line === '') {
                 continue;
             }
+            self::guardFrameLength(strlen($line));
             $frame = json_decode($line, true);
             if (!is_array($frame) || !isset($frame['result'])) {
                 return $body;      // not a stream of frames — hand it back as-is
@@ -438,7 +452,9 @@ class HttpTransport implements TransportInterface
             if ($status === 401 || $status === 403) {
                 throw new AuthException("Authentication failed: watch rejected with HTTP {$status}");
             }
-            if ($status >= 400) {
+            if ($status >= 300) {
+                // A redirect means we asked the wrong address; following it
+                // would replay the watch (and its auth header) somewhere else.
                 throw new EtcdException("Watch request failed with HTTP {$status}");
             }
         } finally {
@@ -461,10 +477,13 @@ class HttpTransport implements TransportInterface
 
         $context = stream_context_create([
             'http' => [
-                'method'        => 'POST',
-                'header'        => $headers,
-                'content'       => $payload,
-                'ignore_errors' => true,
+                'method'          => 'POST',
+                'header'          => $headers,
+                'content'         => $payload,
+                'ignore_errors'   => true,
+                // A redirect means we asked the wrong address; cURL already
+                // refuses to follow one, and PHP's wrapper must too.
+                'follow_location' => 0,
             ],
             'ssl' => $this->config['options']['ssl'] ?? ['verify_peer' => true],
         ]);
@@ -483,8 +502,10 @@ class HttpTransport implements TransportInterface
             fclose($stream);
             throw new AuthException("Authentication failed: watch rejected with HTTP {$status}");
         }
-        if ($status >= 400) {
+        if ($status >= 300) {
             fclose($stream);
+            // A redirect means we asked the wrong address; following it would
+            // replay the watch (and its auth header) somewhere else.
             throw new EtcdException("Watch request failed with HTTP {$status}");
         }
 
@@ -531,12 +552,22 @@ class HttpTransport implements TransportInterface
     private function consumeLines(string &$buffer, array $options, callable $onEvent, int &$lastRevision): void
     {
         while (($pos = strpos($buffer, "\n")) !== false) {
+            self::guardFrameLength($pos);
             $line = trim(substr($buffer, 0, $pos));
             $buffer = substr($buffer, $pos + 1);
             if ($line === '') {
                 continue;
             }
             $this->handleFrame($line, $options, $onEvent, $lastRevision);
+        }
+        // No newline yet: keep the cap on the incomplete frame too.
+        self::guardFrameLength(strlen($buffer));
+    }
+
+    private static function guardFrameLength(int $bytes): void
+    {
+        if ($bytes > self::MAX_FRAME_BYTES) {
+            throw new EtcdException('etcd frame exceeds ' . self::MAX_FRAME_BYTES . ' bytes; refusing to buffer it.');
         }
     }
 
@@ -617,8 +648,10 @@ class HttpTransport implements TransportInterface
 
     /**
      * Stream a byte-stream RPC, handing each decoded blob to $onBlob as it
-     * arrives. Works on the same driver chain as everything else; the PSR-18
-     * branch cannot stream and falls back to decoding the buffered body.
+     * arrives. cURL, the stream wrapper and PSR-18 all read the body
+     * incrementally; a PSR-18 client that buffers internally still works, just
+     * without the memory win. A PSR-18 client also owns its own timeout and
+     * redirect policy.
      */
     public function sendStream(string $path, callable $onBlob, ?float $timeout = null): void
     {
@@ -675,13 +708,147 @@ class HttpTransport implements TransportInterface
             return;
         }
 
-        // stream driver (and the buffered PSR-18 fallback): same parser, one body.
+        if ($this->httpClient === null && $this->driver() === self::DRIVER_STREAM) {
+            $this->streamBlobs($url, $auth, $path, $onBlob, $timeout);
+            return;
+        }
+
+        if ($this->httpClient !== null) {
+            $this->psrStreamBlobs($url, $path, $onBlob);
+            return;
+        }
+
+        // Neither native driver is usable and no PSR-18 client is configured;
+        // httpRequest() reports the same "no transport available" advice.
         [$status, $body] = $this->httpRequest($url, '{}', $path, $timeout);
         if ($status !== 200) {
             $this->throwForStatus($status, $body, $path, false);
         }
         $buffer = $body;
         self::drainBlobs($buffer, $onBlob, true);
+    }
+
+    /**
+     * Drain a PSR-18 response body. The response carries a PSR-7 stream, so
+     * read it in chunks rather than casting it to a string; a client that
+     * buffers internally still works, just without the memory win.
+     *
+     * @param callable(string):void $onBlob
+     */
+    private function psrStreamBlobs(string $url, string $path, callable $onBlob): void
+    {
+        for ($attempt = 0; ; $attempt++) {
+            $request = $this->getRequestFactory()->createRequest('POST', $url)
+                ->withHeader('Content-Type', 'application/json')
+                ->withBody($this->getStreamFactory()->createStream('{}'));
+            $auth = $this->authHeader();
+            if ($auth !== '') {
+                $request = $request->withHeader('Authorization', substr($auth, strlen('Authorization: ')));
+            }
+
+            try {
+                $response = $this->getHttpClient()->sendRequest($request);
+            } catch (NetworkExceptionInterface $e) {
+                throw new ConnectionException('HTTP client network failure: ' . $e->getMessage(), previous: $e, retryable: true);
+            } catch (ClientExceptionInterface $e) {
+                throw new ConnectionException('HTTP client failure: ' . $e->getMessage(), previous: $e);
+            }
+
+            $status = $response->getStatusCode();
+            // A cached token can go stale; the request body is '{}', so
+            // replaying a snapshot download is safe. Only one retry.
+            if ($status === 401 && $attempt === 0 && $this->username !== '') {
+                $this->token = null;
+                continue;
+            }
+            if ($status !== 200) {
+                $error = $response->getBody();
+                $this->throwForStatus($status, $error->eof() ? '' : (string) $error->read(8192), $path, false);
+            }
+
+            $body = $response->getBody();
+            $buffer = '';
+            while (!$body->eof()) {
+                $chunk = $body->read(65536);
+                if ($chunk === '') {
+                    break;   // avoid spinning on a stream with no data and no EOF
+                }
+                $buffer .= $chunk;
+                self::drainBlobs($buffer, $onBlob);
+            }
+            self::drainBlobs($buffer, $onBlob, true);
+            return;
+        }
+    }
+
+    /**
+     * The stream-wrapper version of sendStream(): read the chunked body in
+     * slices and hand each frame over as it completes. PHP's http wrapper
+     * releases buffered chunked data on the read timeout, so the timeout is a
+     * 200 ms tick and the call's own timeout is tracked as a deadline.
+     *
+     * @param callable(string):void $onBlob
+     */
+    private function streamBlobs(string $url, string $auth, string $path, callable $onBlob, ?float $timeout): void
+    {
+        $headers = "Content-Type: application/json\r\n";
+        if ($auth !== '') {
+            $headers .= $auth . "\r\n";
+        }
+        $context = stream_context_create([
+            'http' => [
+                'method'          => 'POST',
+                'header'          => $headers,
+                'content'         => '{}',
+                'ignore_errors'   => true,
+                // A redirect means we asked the wrong address; cURL already
+                // refuses to follow one, and PHP's wrapper must too.
+                'follow_location' => 0,
+            ],
+            'ssl' => $this->config['options']['ssl'] ?? ['verify_peer' => true],
+        ]);
+
+        $stream = @fopen($url, 'r', false, $context);
+        if ($stream === false) {
+            $reason = error_get_last()['message'] ?? 'unknown error';
+            throw new ConnectionException(
+                'Failed to open snapshot stream to ' . $url . ': ' . $reason,
+                retryable: self::isConnectFailure($reason)
+            );
+        }
+
+        try {
+            $status = self::statusFromHeaders($http_response_header ?? []);
+            if ($status !== 200) {
+                $this->throwForStatus($status, (string) stream_get_contents($stream, 8192), $path, false);
+            }
+
+            $deadline = microtime(true) + ($timeout ?? 300.0);
+            stream_set_blocking($stream, true);
+            stream_set_timeout($stream, 0, self::STREAM_READ_TIMEOUT_US);
+
+            $buffer = '';
+            while (true) {
+                $chunk = fread($stream, 65536);
+                if ($chunk === false) {
+                    throw new ConnectionException('snapshot stream read failed', retryable: true);
+                }
+                if ($chunk === '') {
+                    if (feof($stream)) {
+                        break;
+                    }
+                    if (microtime(true) >= $deadline) {
+                        throw new ConnectionException('snapshot stream timed out', retryable: true);
+                    }
+                    continue;   // idle tick; buffered chunked data is released here
+                }
+                $buffer .= $chunk;
+                self::drainBlobs($buffer, $onBlob);
+            }
+            self::drainBlobs($buffer, $onBlob, true);
+        } finally {
+            fclose($stream);
+        }
     }
 
     /**
@@ -693,12 +860,15 @@ class HttpTransport implements TransportInterface
     private static function drainBlobs(string &$buffer, callable $onBlob, bool $flush = false): void
     {
         while (($pos = strpos($buffer, "\n")) !== false) {
+            self::guardFrameLength($pos);
             $line = trim(substr($buffer, 0, $pos));
             $buffer = substr($buffer, $pos + 1);
             if ($line !== '') {
                 self::emitBlob($line, $onBlob);
             }
         }
+        // No newline yet: keep the cap on the incomplete frame too.
+        self::guardFrameLength(strlen($buffer));
         if ($flush && trim($buffer) !== '') {
             self::emitBlob(trim($buffer), $onBlob);
             $buffer = '';
@@ -810,6 +980,9 @@ class HttpTransport implements TransportInterface
     private function authHeader(): string
     {
         $token = $this->token ?? ($this->username === '' ? null : $this->ensureToken());
+        if ($token !== null && strpbrk($token, "\r\n") !== false) {
+            throw new AuthException('etcd returned an auth token containing a line break; refusing to use it as a header.');
+        }
 
         return $token === null ? '' : 'Authorization: ' . $token;
     }
@@ -949,13 +1122,16 @@ class HttpTransport implements TransportInterface
 
         $context = stream_context_create([
             'http' => [
-                'method'        => 'POST',
-                'header'        => $headers,
-                'content'       => $bodyJson,
-                'timeout'       => $timeout ?? (float) ($this->config['timeout'] ?? 5.0),
+                'method'          => 'POST',
+                'header'          => $headers,
+                'content'         => $bodyJson,
+                'timeout'         => $timeout ?? (float) ($this->config['timeout'] ?? 5.0),
                 // 4xx/5xx carry an etcd error message in the body; capture it
                 // instead of letting file_get_contents() return false.
-                'ignore_errors' => true,
+                'ignore_errors'   => true,
+                // A redirect means we asked the wrong address; cURL already
+                // refuses to follow one, and PHP's wrapper must too.
+                'follow_location' => 0,
             ],
             'ssl' => $this->config['options']['ssl'] ?? ['verify_peer' => true],
         ]);

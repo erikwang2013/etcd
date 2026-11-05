@@ -41,6 +41,10 @@ REMAP = {
     "lifecycle.svg": "diagrams/zh/lifecycle.svg",
 }
 PATH = re.compile(r"\./docs/([A-Za-z0-9._-]+)")
+# Bare paths in HTML attributes and markdown links (the pet table) and files
+# that live at the repo root: from docs/i18n/ the repo root is two levels up.
+ASSET = re.compile(r'((?:src|href)="|\]\()docs/([^")\s]+)')
+ROOT_FILE = re.compile(r"\]\((ASSETS-LICENSE\.md)\)")
 
 
 def render() -> str:
@@ -49,15 +53,20 @@ def render() -> str:
     def repl(match: re.Match) -> str:
         return REMAP.get(match.group(1), "../" + match.group(1))
 
+    def rewrite(segment: str) -> str:
+        segment = PATH.sub(repl, segment)
+        segment = ASSET.sub(r"\1../../docs/\2", segment)
+        return ROOT_FILE.sub(r"](../../\1)", segment)
+
     # Only outside code fences: the project tree describes the repo, it is not
     # a set of links.
     parts = re.split(r"(^```.*?^```)", text, flags=re.S | re.M)
-    body = "".join(p if p.startswith("```") else PATH.sub(repl, p) for p in parts)
+    body = "".join(p if p.startswith("```") else rewrite(p) for p in parts)
 
     lines = body.split("\n")
     if not lines[0].startswith("# "):
         raise SystemExit("README.md does not start with an H1")
-    return "\n".join([lines[0], "", SWITCHER, ""] + lines[1:])
+    return "\n".join([lines[0], "", SWITCHER, ""] + lines[1:]).rstrip("\n") + "\n"
 
 
 def main(argv: list[str]) -> int:

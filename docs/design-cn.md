@@ -159,7 +159,7 @@ maintenance().status()       → {version, dbSize, leader, raftIndex, raftTerm, 
 maintenance().alarm([action, alarm, memberID])
 maintenance().defragment()
 maintenance().hash([revision])
-maintenance().snapshot()     → 通过 sendRaw() 走 PSR-18 返回原始二进制数据
+maintenance().snapshot()     → 通过 sendStream() 边收边拼，超过 256 MiB 拒绝；大库用 snapshotTo()
 ```
 
 ### 7. Election（选举）

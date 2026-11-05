@@ -293,15 +293,15 @@ class MaintenanceClientTest extends TestCase
                 return parent::send($path, $body);
             }
 
-            public function sendRaw(string $path, ?float $timeout = null): string
+            public function sendStream(string $path, callable $onBlob, ?float $timeout = null): void
             {
                 $this->args[] = func_get_args();
-                return parent::sendRaw($path);
+                parent::sendStream($path, $onBlob, $timeout);
             }
         };
         // snapshot() verifies the sha256 trailer, so the stub body must carry one
         $payload = str_repeat("db", 64);
-        $transport->rawResponse = $payload . hash('sha256', $payload, true);
+        $transport->streamBlobs = self::snapshotStream($payload);
         $client = new MaintenanceClient($transport);
 
         // a snapshot/defrag of a real database outlives the default timeout
@@ -309,13 +309,13 @@ class MaintenanceClientTest extends TestCase
         $client->snapshot(600.0);
 
         $this->assertSame([120.0], array_slice($transport->args[0], 2));
-        $this->assertSame([600.0], array_slice($transport->args[1], 1));
+        $this->assertSame([600.0], array_slice($transport->args[1], 2));
 
         // omitted: the 5s point-query timeout is wrong for a database dump
         $client->defragment();
         $client->snapshot();
         $this->assertSame([300.0], array_slice($transport->args[2], 2));
-        $this->assertSame([300.0], array_slice($transport->args[3], 1));
+        $this->assertSame([300.0], array_slice($transport->args[3], 2));
     }
 
     #[Test]
@@ -362,19 +362,51 @@ class MaintenanceClientTest extends TestCase
     }
 
     #[Test]
-    public function snapshotUsesSendRawAndReturnsRawString(): void
+    public function snapshotStreamsBlobsAndReturnsTheRawString(): void
     {
         $transport = new FakeTransport();
         // a real snapshot ends with sha256(the payload before it) — snapshot()
         // verifies that trailer, so the fixture has to look like the real thing
         $payload = "raw-binary-data\x00\x01";
-        $transport->rawResponse = $payload . hash('sha256', $payload, true);
+        $transport->streamBlobs = self::snapshotStream($payload);
         $client = new MaintenanceClient($transport);
 
         $result = $client->snapshot();
 
         $this->assertSame(['/v3/maintenance/snapshot', []], $transport->sent[0]);
         $this->assertSame($payload . hash('sha256', $payload, true), $result);
+    }
+
+    #[Test]
+    public function snapshotRefusesAPayloadLargerThanTheCap(): void
+    {
+        $transport = new FakeTransport();
+        $payload = str_repeat('x', 64);
+        $transport->streamBlobs = self::snapshotStream($payload);
+        $client = new MaintenanceClient($transport);
+
+        $this->expectException(EtcdException::class);
+        $this->expectExceptionMessage('Snapshot exceeds 32 bytes');
+
+        $client->snapshot(null, 32);
+    }
+
+    #[Test]
+    public function snapshotCapIsLoweredToTheMemoryLimitHeadroom(): void
+    {
+        $old = ini_get('memory_limit');
+        if (ini_set('memory_limit', '256M') === false) {
+            self::markTestSkipped('memory_limit cannot be changed here');
+        }
+        try {
+            $limit = (new \ReflectionMethod(MaintenanceClient::class, 'snapshotByteLimit'))
+                ->invoke(null, MaintenanceClient::MAX_SNAPSHOT_BYTES);
+
+            self::assertGreaterThan(0, $limit);
+            self::assertLessThanOrEqual(128 * 1024 * 1024, $limit);
+        } finally {
+            ini_set('memory_limit', (string) $old);
+        }
     }
 
     #[Test]

@@ -364,6 +364,17 @@ Cases::run('errors: a 404 becomes an EtcdException naming the status', function 
     }
 });
 
+Cases::run('errors: a redirect is surfaced, never followed', function () use ($transport, $streamTransport) {
+    foreach ([$transport, $streamTransport] as $client) {
+        try {
+            $client->send('/v3/redirect', []);
+            assert(false, 'a redirect must not be followed');
+        } catch (EtcdException $e) {
+            assert(str_contains($e->getMessage(), '302'), 'message should mention 302: ' . $e->getMessage());
+        }
+    }
+});
+
 // ---------------------------------------------------------------------------
 // auth mode: the fixture runs again with a bare-token requirement
 // ---------------------------------------------------------------------------
