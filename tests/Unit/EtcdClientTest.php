@@ -20,13 +20,21 @@ use PHPUnit\Framework\TestCase;
 
 class EtcdClientTest extends TestCase
 {
+    /** @var array<string, string|false> */
+    private array $envBackup = [];
+
     protected function setUp(): void
     {
         EtcdClient::resetInstance();
+        $this->envBackup = [];
     }
 
     protected function tearDown(): void
     {
+        foreach ($this->envBackup as $name => $value) {
+            putenv($value === false ? $name : "{$name}={$value}");
+        }
+        $this->envBackup = [];
         EtcdClient::resetInstance();
     }
 
@@ -75,6 +83,34 @@ class EtcdClientTest extends TestCase
             ['endpoints' => ['127.0.0.1:2379'], 'transport' => 'auto', 'scheme' => 'http', 'timeout' => 5.0, 'retry' => 2],
             $client->config()
         );
+    }
+
+    public function testConfigReadsEtcdEnvironmentVariables(): void
+    {
+        $vars = [
+            'ETCD_ENDPOINTS' => ' 10.0.0.1:2379 , 10.0.0.2:2379, ',
+            'ETCD_TRANSPORT' => 'http',
+            'ETCD_SCHEME'    => 'https',
+            'ETCD_TIMEOUT'   => '2.5',
+            'ETCD_RETRY'     => '4',
+            'ETCD_DRIVER'    => 'stream',
+            'ETCD_USER'      => 'root',
+            'ETCD_PASSWORD'  => 'secret',
+        ];
+        foreach ($vars as $name => $value) {
+            $this->envBackup[$name] = getenv($name);
+            putenv("{$name}={$value}");
+        }
+
+        $config = (new EtcdClient())->config();
+
+        self::assertSame(['10.0.0.1:2379', '10.0.0.2:2379'], $config['endpoints']);
+        self::assertSame('http', $config['transport']);
+        self::assertSame('https', $config['scheme']);
+        self::assertSame(2.5, $config['timeout']);
+        self::assertSame(4, $config['retry']);
+        self::assertSame('stream', $config['driver']);
+        self::assertSame(['user' => 'root', 'password' => 'secret'], $config['auth']);
     }
 
     public function testConfigMergesUserOverrides(): void

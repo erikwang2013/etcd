@@ -43,4 +43,11 @@ class TransportSelectorTest extends TestCase
         $this->expectExceptionMessage('No etcd endpoints configured');
         TransportSelector::select(['transport' => 'http', 'endpoints' => []]);
     }
+
+    public function testBlankEndpointsThrows(): void
+    {
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('No etcd endpoints configured');
+        TransportSelector::select(['transport' => 'auto', 'endpoints' => [' ', '']]);
+    }
 }

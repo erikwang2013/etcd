@@ -35,9 +35,12 @@ class TransportSelector
     public static function select(array $config): TransportInterface
     {
         $transport = $config['transport'] ?? 'auto';
-        $endpoints = $config['endpoints'] ?? ['127.0.0.1:2379'];
+        $endpoints = array_values(array_filter(
+            array_map(static fn (string $e): string => trim($e), $config['endpoints'] ?? ['127.0.0.1:2379']),
+            static fn (string $e): bool => $e !== ''
+        ));
 
-        if (empty($endpoints)) {
+        if ($endpoints === []) {
             throw new ConnectionException('No etcd endpoints configured');
         }
 

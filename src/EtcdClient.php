@@ -46,11 +46,39 @@ class EtcdClient
     public function __construct(array $config = [])
     {
         $this->provided = $config;
-        $this->config = array_merge(
-            ['endpoints' => ['127.0.0.1:2379'], 'transport' => 'auto', 'scheme' => 'http', 'timeout' => 5.0, 'retry' => 2],
-            $config
-        );
+        $this->config = array_merge(self::defaultConfig(), $config);
         $this->transport = TransportSelector::select($this->config);
+    }
+
+    /** @return array<string, mixed> defaults from ETCD_* env vars, matching config/etcd.php */
+    private static function defaultConfig(): array
+    {
+        $rawEndpoints = self::env('ETCD_ENDPOINTS') ?? '127.0.0.1:2379';
+        $defaults = [
+            'endpoints' => array_values(array_filter(
+                array_map('trim', explode(',', $rawEndpoints)),
+                static fn (string $e): bool => $e !== ''
+            )),
+            'transport' => self::env('ETCD_TRANSPORT') ?? 'auto',
+            'scheme'    => self::env('ETCD_SCHEME') ?? 'http',
+            'timeout'   => (float) (self::env('ETCD_TIMEOUT') ?? 5.0),
+            'retry'     => (int) (self::env('ETCD_RETRY') ?? 2),
+        ];
+        $driver = self::env('ETCD_DRIVER');
+        if ($driver !== null) {
+            $defaults['driver'] = $driver;
+        }
+        $user = self::env('ETCD_USER');
+        if ($user !== null) {
+            $defaults['auth'] = ['user' => $user, 'password' => self::env('ETCD_PASSWORD') ?? ''];
+        }
+        return $defaults;
+    }
+
+    private static function env(string $name): ?string
+    {
+        $value = getenv($name);
+        return $value === false || $value === '' ? null : $value;
     }
 
     /**

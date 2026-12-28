@@ -32,6 +32,13 @@ class HttpTransportTest extends TestCase
         self::assertInstanceOf(HttpTransport::class, $transport);
     }
 
+    public function testConstructRejectsBlankEndpoints(): void
+    {
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('No etcd endpoints configured');
+        new HttpTransport(['  ', 'http://']);
+    }
+
     public function testExplicitAuthenticateIsRefusedOverPlaintext(): void
     {
         $transport = $this->transport();
@@ -68,6 +75,59 @@ class HttpTransportTest extends TestCase
 
         $args = [&$buffer, [], static function (): void {}, &$revision];
         $consume->invokeArgs($transport, $args);
+    }
+
+    public function testCreatedFrameDoesNotAdvanceAnExplicitResumeRevision(): void
+    {
+        $transport = $this->transport();
+        $consume = new \ReflectionMethod(HttpTransport::class, 'consumeLines');
+        $revision = 100;
+        $events = [];
+        $buffer = json_encode(['result' => ['header' => ['revision' => '500'], 'created' => true]]) . "\n";
+
+        $args = [&$buffer, [], static function (array $batch) use (&$events): void {
+            $events[] = $batch;
+        }, &$revision];
+        $consume->invokeArgs($transport, $args);
+
+        self::assertSame(100, $revision);
+        self::assertSame([], $events);
+    }
+
+    public function testCreatedFrameSetsRevisionForAWatchStartingFromNow(): void
+    {
+        $transport = $this->transport();
+        $consume = new \ReflectionMethod(HttpTransport::class, 'consumeLines');
+        $revision = 0;
+        $buffer = json_encode(['result' => ['header' => ['revision' => '500'], 'created' => true]]) . "\n"
+            . json_encode(['result' => [
+                'header' => ['revision' => '501'],
+                'events' => [['kv' => ['key' => base64_encode('k'), 'mod_revision' => '501']]],
+            ]]) . "\n";
+
+        $args = [&$buffer, [], static function (): void {}, &$revision];
+        $consume->invokeArgs($transport, $args);
+
+        self::assertSame(501, $revision);
+    }
+
+    public function testStatusFromHeadersKeepsTheLastStatusLine(): void
+    {
+        $method = new \ReflectionMethod(HttpTransport::class, 'statusFromHeaders');
+
+        self::assertSame(200, $method->invoke(null, ['HTTP/1.1 100 Continue', '', 'HTTP/1.1 200 OK']));
+    }
+
+    public function testAuthErrorsCarryTheirHttpStatusAsCode(): void
+    {
+        $method = new \ReflectionMethod(HttpTransport::class, 'throwForStatus');
+        try {
+            $method->invoke($this->transport(), 401, '{"message":"stale token"}', '/v3/watch', false);
+            self::fail('expected AuthException');
+        } catch (AuthException $e) {
+            self::assertSame(401, $e->getCode());
+            self::assertStringContainsString('stale token', $e->getMessage());
+        }
     }
 
     public function testSendSendsPostRequestWithHeadersAndBody(): void

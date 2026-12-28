@@ -25,7 +25,7 @@ final class KeyValue
 {
     /**
      * @param array<string, mixed> $kv raw wire KeyValue
-     * @return array{key: string, value: ?string, create_revision: int, mod_revision: int, version: int, lease: int}
+     * @return array{key: string, value: ?string, create_revision: int, mod_revision: int, version: int, lease: int|string}
      */
     public static function decode(array $kv): array
     {
@@ -44,7 +44,7 @@ final class KeyValue
             'create_revision' => (int) ($kv['create_revision'] ?? 0),
             'mod_revision'    => (int) ($kv['mod_revision'] ?? 0),
             'version'         => (int) ($kv['version'] ?? 0),
-            'lease'           => (int) ($kv['lease'] ?? 0),
+            'lease'           => Int64::decode($kv['lease'] ?? 0),
         ];
     }
 }

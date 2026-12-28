@@ -117,8 +117,9 @@ class KvClient
     {
         $body = ['key' => base64_encode($key)];
 
-        if (!empty($options['rangeEnd'])) {
-            $body['range_end'] = base64_encode($options['rangeEnd']);
+        $rangeEnd = $this->rangeEndOf($options);
+        if ($rangeEnd !== '') {
+            $body['range_end'] = base64_encode($rangeEnd);
         }
         if (!empty($options['prevKv'])) {
             $body['prev_kv'] = true;

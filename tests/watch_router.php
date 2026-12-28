@@ -263,6 +263,24 @@ if ($path === '/v3/maintenance/snapshot') {
     exit;
 }
 
+if ($path === '/v3/maintenance/snapshot-single') {
+    stream_start();
+    // A final frame without a trailing newline: the client must still flush it.
+    chunk(json_encode(['result' => ['blob' => base64_encode('tail')]], JSON_UNESCAPED_SLASHES));
+    stream_end();
+    exit;
+}
+
+if ($path === '/v3/maintenance/slow-snapshot') {
+    stream_start();
+    for ($i = 0; $i < 8; $i++) {
+        frame(['blob' => base64_encode(str_repeat(chr(65 + $i), 32))]);
+        usleep(60000);
+    }
+    stream_end();
+    exit;
+}
+
 if ($path === '/v3/lease/keepalive') {
     stream_start();
     frame(['header' => header_arr(), 'ID' => (string) ($body['ID'] ?? '7587897800912359541'), 'TTL' => rev(60)]);

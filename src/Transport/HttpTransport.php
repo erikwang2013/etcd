@@ -56,10 +56,13 @@ class HttpTransport implements TransportInterface
         // Accept "host:port", "http://host:port" and "[::1]:2379" alike; the
         // scheme comes from config['scheme'], so a scheme in here used to end up
         // as "http://https://host:2379" and fail DNS.
-        $this->endpoints = array_values(array_map(
+        $this->endpoints = array_values(array_filter(array_map(
             static fn(string $e): string => preg_replace('#^[a-z][a-z0-9+.\-]*://#i', '', trim($e)),
             $endpoints
-        ));
+        ), static fn(string $e): bool => $e !== ''));
+        if ($this->endpoints === []) {
+            throw new ConnectionException('No etcd endpoints configured');
+        }
         $this->config = $config;
         if (!empty($config['auth']['user'] ?? null)) {
             $this->username = (string) $config['auth']['user'];
@@ -170,7 +173,7 @@ class HttpTransport implements TransportInterface
         return $this->withRetry($path, $idempotent, function (string $url) use ($bodyJson, $path, $idempotent, $timeout): array {
             [$status, $responseBody] = $this->httpRequest($url, $bodyJson, $path, $timeout);
             try {
-                $decoded = self::unwrapStream($this->decodeResponse($status, $responseBody, $idempotent));
+                $decoded = self::unwrapStream($this->decodeResponse($status, $responseBody, $idempotent, $path));
                 // An explicit authenticate() reuses whatever token this returns,
                 // so AuthClient can expose the token flow without the transport
                 // interface growing an HTTP-specific method.
@@ -336,6 +339,7 @@ class HttpTransport implements TransportInterface
         $lastRevision = $startRevision;
         $backoffMs = 100;
         $giveUpAt = null;
+        $reauthTried = false;
 
         while (true) {
             $url = $this->endpointUrl('/v3/watch', $this->pickEndpoint());
@@ -354,6 +358,7 @@ class HttpTransport implements TransportInterface
                     $this->watchStream($url, $payload, $auth, $onEvent, $options, $lastRevision);
                 }
                 $giveUpAt = null;   // connected: the outage window resets
+                $reauthTried = false;
             } catch (WatchCanceled) {
                 return;     // a handle-driven stop is a normal return
             } catch (ConnectionException $e) {
@@ -361,10 +366,18 @@ class HttpTransport implements TransportInterface
                 // extends it, so the general arm below would swallow this one
                 // and silently turn the reconnect loop into "throw and stop".
                 $giveUpAt ??= microtime(true) + self::WATCH_OUTAGE_TOLERANCE_SECONDS;
+                $reauthTried = false;
                 if (microtime(true) >= $giveUpAt) {
                     throw $e;
                 }
-            } catch (AuthException | EtcdException $e) {
+            } catch (AuthException $e) {
+                if (!$reauthTried && $this->username !== '' && $e->getCode() === 401) {
+                    $reauthTried = true;
+                    $this->token = null;
+                    continue;
+                }
+                throw $e;
+            } catch (EtcdException $e) {
                 // Auth failures, cancellations and compactions will not fix
                 // themselves; a connection failure might.
                 throw $e;
@@ -397,6 +410,8 @@ class HttpTransport implements TransportInterface
         }
 
         $buffer = '';
+        $status = 0;
+        $errorBody = '';
         // An exception thrown inside a curl write callback does not propagate
         // out of curl_exec() — the transfer simply keeps running, so a watch
         // could never be stopped. Capture it, abort the transfer by returning a
@@ -413,9 +428,23 @@ class HttpTransport implements TransportInterface
             CURLOPT_CONNECTTIMEOUT => (float) ($this->config['timeout'] ?? 5.0),
             CURLOPT_TIMEOUT        => 0,        // a watch is long-lived by design
             CURLOPT_BUFFERSIZE     => 65536,
-            CURLOPT_WRITEFUNCTION  => function ($handle, string $chunk) use (&$buffer, $onEvent, $options, &$lastRevision, &$pending): int {
+            CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$status): int {
+                if (preg_match('#^HTTP/\S+\s+(\d+)#', $line, $m)) {
+                    $status = (int) $m[1];
+                }
+                return strlen($line);
+            },
+            CURLOPT_WRITEFUNCTION  => function ($handle, string $chunk) use (&$buffer, &$errorBody, &$status, $onEvent, $options, &$lastRevision, &$pending): int {
                 if ($pending !== null) {
                     return 0;
+                }
+                if ($status !== 200) {
+                    // Keep a bounded copy for the error message; an error body
+                    // is not NDJSON and must not be parsed as watch frames.
+                    if (strlen($errorBody) < 8192) {
+                        $errorBody .= substr($chunk, 0, 8192 - strlen($errorBody));
+                    }
+                    return strlen($chunk);
                 }
                 $buffer .= $chunk;
                 try {
@@ -448,14 +477,10 @@ class HttpTransport implements TransportInterface
             if ($result === false) {
                 throw new ConnectionException('watch stream failed: ' . curl_error($ch), retryable: true);
             }
-            $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            if ($status === 401 || $status === 403) {
-                throw new AuthException("Authentication failed: watch rejected with HTTP {$status}");
-            }
-            if ($status >= 300) {
+            if ($status !== 200) {
                 // A redirect means we asked the wrong address; following it
                 // would replay the watch (and its auth header) somewhere else.
-                throw new EtcdException("Watch request failed with HTTP {$status}");
+                $this->throwForStatus($status, $errorBody, '/v3/watch', false);
             }
         } finally {
             curl_close($ch);
@@ -498,15 +523,12 @@ class HttpTransport implements TransportInterface
         }
 
         $status = self::statusFromHeaders($http_response_header ?? []);
-        if ($status === 401 || $status === 403) {
-            fclose($stream);
-            throw new AuthException("Authentication failed: watch rejected with HTTP {$status}");
-        }
-        if ($status >= 300) {
+        if ($status !== 200) {
+            $body = (string) @stream_get_contents($stream, 8192);
             fclose($stream);
             // A redirect means we asked the wrong address; following it would
             // replay the watch (and its auth header) somewhere else.
-            throw new EtcdException("Watch request failed with HTTP {$status}");
+            $this->throwForStatus($status, $body, '/v3/watch', false);
         }
 
         // PHP's http wrapper buffers a chunked response and only hands over
@@ -531,6 +553,9 @@ class HttpTransport implements TransportInterface
                     // next event on a quiet key.
                     if (self::isCanceled($options)) {
                         throw new WatchCanceled('watch canceled by handle');
+                    }
+                    if ($chunk === false && !(stream_get_meta_data($stream)['timed_out'] ?? false)) {
+                        throw new ConnectionException('watch stream read failed', retryable: true);
                     }
                     continue;
                 }
@@ -589,7 +614,12 @@ class HttpTransport implements TransportInterface
             );
         }
         if (isset($result['header']['revision'])) {
-            $lastRevision = (int) $result['header']['revision'];
+            // A created frame only reports the server's current revision. When
+            // resuming from a start revision, advancing to it here would skip
+            // the historical events that have not been replayed yet.
+            if (empty($result['created']) || $lastRevision === 0) {
+                $lastRevision = (int) $result['header']['revision'];
+            }
         }
 
         $events = [];
@@ -655,62 +685,88 @@ class HttpTransport implements TransportInterface
      */
     public function sendStream(string $path, callable $onBlob, ?float $timeout = null): void
     {
-        $url = $this->endpointUrl($path, $this->pickEndpoint());
-        $auth = $this->authHeader();
-        $buffer = '';
+        $native = $this->httpClient === null;
+        for ($attempt = 0; ; $attempt++) {
+            $url = $this->endpointUrl($path, $this->pickEndpoint());
+            $auth = $this->authHeader();
+            $buffer = '';
 
-        if ($this->httpClient === null && $this->driver() === self::DRIVER_CURL) {
-            $headers = ['Content-Type: application/json'];
-            if ($auth !== '') {
-                $headers[] = $auth;
-            }
-            $ch = curl_init();
-            $pending = null;
-            curl_setopt_array($ch, [
-                CURLOPT_URL            => $url,
-                CURLOPT_POST           => true,
-                CURLOPT_POSTFIELDS     => '{}',
-                CURLOPT_HTTPHEADER     => $headers,
-                CURLOPT_FOLLOWLOCATION => false,
-                CURLOPT_CONNECTTIMEOUT => (float) ($this->config['timeout'] ?? 5.0),
-                CURLOPT_TIMEOUT_MS     => max(1, (int) round(($timeout ?? (float) ($this->config['timeout'] ?? 5.0)) * 1000)),
-                CURLOPT_BUFFERSIZE     => 65536,
-                CURLOPT_WRITEFUNCTION  => function ($handle, string $chunk) use (&$buffer, &$pending, $onBlob): int {
-                    if ($pending !== null) {
-                        return 0;
-                    }
-                    $buffer .= $chunk;
-                    try {
-                        self::drainBlobs($buffer, $onBlob);
-                    } catch (\Throwable $e) {
-                        $pending = $e;
-                        return 0;
-                    }
-                    return strlen($chunk);
-                },
-            ]);
-            $this->applyCurlTlsOptions($ch);
             try {
-                $result = curl_exec($ch);
-                if ($pending !== null) {
-                    throw $pending;
+                if ($native && $this->driver() === self::DRIVER_CURL) {
+                    $headers = ['Content-Type: application/json'];
+                    if ($auth !== '') {
+                        $headers[] = $auth;
+                    }
+                    $ch = curl_init();
+                    $pending = null;
+                    $status = 0;
+                    $errorBody = '';
+                    curl_setopt_array($ch, [
+                        CURLOPT_URL            => $url,
+                        CURLOPT_POST           => true,
+                        CURLOPT_POSTFIELDS     => '{}',
+                        CURLOPT_HTTPHEADER     => $headers,
+                        CURLOPT_FOLLOWLOCATION => false,
+                        CURLOPT_CONNECTTIMEOUT => (float) ($this->config['timeout'] ?? 5.0),
+                        CURLOPT_TIMEOUT_MS     => max(1, (int) round(($timeout ?? (float) ($this->config['timeout'] ?? 5.0)) * 1000)),
+                        CURLOPT_BUFFERSIZE     => 65536,
+                        CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$status): int {
+                            if (preg_match('#^HTTP/\S+\s+(\d+)#', $line, $m)) {
+                                $status = (int) $m[1];
+                            }
+                            return strlen($line);
+                        },
+                        CURLOPT_WRITEFUNCTION  => function ($handle, string $chunk) use (&$buffer, &$errorBody, &$status, &$pending, $onBlob): int {
+                            if ($pending !== null) {
+                                return 0;
+                            }
+                            if ($status !== 200) {
+                                if (strlen($errorBody) < 8192) {
+                                    $errorBody .= substr($chunk, 0, 8192 - strlen($errorBody));
+                                }
+                                return strlen($chunk);
+                            }
+                            $buffer .= $chunk;
+                            try {
+                                self::drainBlobs($buffer, $onBlob);
+                            } catch (\Throwable $e) {
+                                $pending = $e;
+                                return 0;
+                            }
+                            return strlen($chunk);
+                        },
+                    ]);
+                    $this->applyCurlTlsOptions($ch);
+                    try {
+                        $result = curl_exec($ch);
+                        if ($pending !== null) {
+                            throw $pending;
+                        }
+                        if ($result === false) {
+                            throw new ConnectionException('stream failed: ' . curl_error($ch), retryable: true);
+                        }
+                        if ($status !== 200) {
+                            $this->throwForStatus($status, $errorBody, $path, false);
+                        }
+                    } finally {
+                        curl_close($ch);
+                    }
+                    self::drainBlobs($buffer, $onBlob, true);
+                    return;
                 }
-                if ($result === false) {
-                    throw new ConnectionException('stream failed: ' . curl_error($ch), retryable: true);
-                }
-                $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-                if ($status !== 200) {
-                    $this->throwForStatus($status, (string) $result, $path, false);
-                }
-            } finally {
-                curl_close($ch);
-            }
-            return;
-        }
 
-        if ($this->httpClient === null && $this->driver() === self::DRIVER_STREAM) {
-            $this->streamBlobs($url, $auth, $path, $onBlob, $timeout);
-            return;
+                if ($native && $this->driver() === self::DRIVER_STREAM) {
+                    $this->streamBlobs($url, $auth, $path, $onBlob, $timeout);
+                    return;
+                }
+            } catch (AuthException $e) {
+                if ($attempt === 0 && $this->username !== '' && $e->getCode() === 401) {
+                    $this->token = null;
+                    continue;
+                }
+                throw $e;
+            }
+            break;
         }
 
         if ($this->httpClient !== null) {
@@ -791,6 +847,7 @@ class HttpTransport implements TransportInterface
      */
     private function streamBlobs(string $url, string $auth, string $path, callable $onBlob, ?float $timeout): void
     {
+        $timeout ??= (float) ($this->config['timeout'] ?? 5.0);
         $headers = "Content-Type: application/json\r\n";
         if ($auth !== '') {
             $headers .= $auth . "\r\n";
@@ -800,6 +857,7 @@ class HttpTransport implements TransportInterface
                 'method'          => 'POST',
                 'header'          => $headers,
                 'content'         => '{}',
+                'timeout'         => $timeout,
                 'ignore_errors'   => true,
                 // A redirect means we asked the wrong address; cURL already
                 // refuses to follow one, and PHP's wrapper must too.
@@ -823,22 +881,25 @@ class HttpTransport implements TransportInterface
                 $this->throwForStatus($status, (string) stream_get_contents($stream, 8192), $path, false);
             }
 
-            $deadline = microtime(true) + ($timeout ?? 300.0);
+            $deadline = microtime(true) + $timeout;
             stream_set_blocking($stream, true);
             stream_set_timeout($stream, 0, self::STREAM_READ_TIMEOUT_US);
 
             $buffer = '';
             while (true) {
+                if (microtime(true) >= $deadline) {
+                    throw new ConnectionException('snapshot stream timed out', retryable: true);
+                }
                 $chunk = fread($stream, 65536);
                 if ($chunk === false) {
+                    if ((stream_get_meta_data($stream)['timed_out'] ?? false) && !feof($stream)) {
+                        continue;   // idle tick; the deadline check above cuts it off
+                    }
                     throw new ConnectionException('snapshot stream read failed', retryable: true);
                 }
                 if ($chunk === '') {
                     if (feof($stream)) {
                         break;
-                    }
-                    if (microtime(true) >= $deadline) {
-                        throw new ConnectionException('snapshot stream timed out', retryable: true);
                     }
                     continue;   // idle tick; buffered chunked data is released here
                 }
@@ -1165,12 +1226,13 @@ class HttpTransport implements TransportInterface
     /** @param list<string> $headers */
     private static function statusFromHeaders(array $headers): int
     {
+        $status = 0;
         foreach ($headers as $header) {
             if (preg_match('#^HTTP/\S+\s+(\d+)#', $header, $m)) {
-                return (int) $m[1];
+                $status = (int) $m[1];   // keep the last: 100 Continue precedes the real status
             }
         }
-        return 0;
+        return $status;
     }
 
     private function getCurlHandle(string $url): \CurlHandle
@@ -1185,10 +1247,10 @@ class HttpTransport implements TransportInterface
         return $this->curlHandles[$host];
     }
 
-    private function decodeResponse(int $status, string $responseBody, bool $idempotent = false): array
+    private function decodeResponse(int $status, string $responseBody, bool $idempotent = false, string $path = ''): array
     {
         if ($status !== 200) {
-            $this->throwForStatus($status, $responseBody, '', $idempotent);
+            $this->throwForStatus($status, $responseBody, $path, $idempotent);
         }
         return json_decode($responseBody, true, 512, JSON_THROW_ON_ERROR);
     }
@@ -1209,7 +1271,7 @@ class HttpTransport implements TransportInterface
         }
 
         if ($status === 401 || $status === 403) {
-            throw new AuthException("Authentication failed{$suffix}: {$message}");
+            throw new AuthException("Authentication failed{$suffix}: {$message}", $status);
         }
         if ($status >= 500) {
             // 5xx may have been applied server-side: only replay read-only calls.
