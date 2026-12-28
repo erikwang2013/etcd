@@ -29,7 +29,7 @@ PHP etcd v3 Client — dualer Transport (HTTP mit vollem Funktionsumfang / gRPC 
 
 ## Voraussetzungen
 
-- PHP >= 8.1
+- PHP >= 8.0
 - etcd v3.x-Server
 - Einer der HTTP-Pfade genügt: ext-curl, PHPs Stream-Wrapper (allow_url_fopen) oder ein eigener PSR-18-Client — automatisch gewählt, mit klarer Meldung, wenn keiner verfügbar ist
 

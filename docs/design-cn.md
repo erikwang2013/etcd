@@ -2,7 +2,7 @@
 
 ## 概述
 
-`erikwang2013/etcd` 是一个 PHP 8.1+ 的 etcd v3 客户端包，支持 gRPC + HTTP 双模传输，覆盖 etcd v3 全部 API，并提供 Laravel / Hyperf / ThinkPHP / Webman / Yii2 / Yii3 六大框架的一等适配。
+`erikwang2013/etcd` 是一个 PHP 8.0+ 的 etcd v3 客户端包，支持 gRPC + HTTP 双模传输，覆盖 etcd v3 全部 API，并提供 Laravel / Hyperf / ThinkPHP / Webman / Yii2 / Yii3 六大框架的一等适配。
 
 ## 设计目标
 
@@ -10,7 +10,7 @@
 - **全功能覆盖**：KV 存储、Watch 监听、Lease 租约、Auth 认证授权、Cluster 集群管理、Maintenance 运维操作
 - **框架无关核心**：不绑定任何框架；HTTP 通道按 ext-curl → PHP 流封装 → PSR-18 自动降级，PSR 接口本身是可选的
 - **框架适配层**：为每个目标框架提供符合其插件规范的适配器（ServiceProvider / Facade / ConfigProvider 等）
-- **PHP 8.1+**：利用严格类型、枚举、纤程等现代 PHP 特性
+- **PHP 8.0+**：利用严格类型、构造器属性提升、联合类型等现代 PHP 特性
 
 ## 架构总览
 
@@ -30,7 +30,7 @@
                        │
            ┌───────────┼───────────┐
            ▼           ▼           ▼
-     GrpcTransport  HttpTransport (扩展中...)
+     GrpcTransport  HttpTransport（默认）
 ```
 
 ### 核心分层
@@ -52,7 +52,7 @@ gRPC 的消息层改为**从上游 proto 生成**：`protos/` 放 etcd v3.5 的 
 原先 `src/Protobuf/` 有 85 个手写消息类（约 1555 行）。它们**没有任何引用**、**不含任何序列化实现**，而且类型是错的：64 位字段用 `int`（网关发的是 JSON 字符串，uint64 还放不进 PHP 的 int）、枚举用 `int`（网关发的是名字如 `"DELETE"`/`"NOSPACE"`）、多个 repeated 字段连 setter 都没有。留着比删掉更危险——实现 gRPC 时会被当成地基。实现 gRPC 应从 etcd 的 `rpc.proto` 生成正式桩。
 
 **`auto` 为什么现在等同于 `http`？**  
-`GrpcTransport` 三个方法都还抛异常，所以自动探测 `ext-grpc` 只会让"装了扩展"的用户直接不可用。当前实现下 `auto` 与 `http` 完全等价，只有显式 `transport = grpc` 才会选中 gRPC。等 gRPC 真正实现后再恢复探测语义。
+`GrpcTransport` 目前只实现一元 RPC，流式调用（watch、snapshot 等）尚未实现，自动探测 `ext-grpc` 会让"装了扩展"的用户在 watch/lease keepalive 上直接不可用。当前实现下 `auto` 与 `http` 完全等价，只有显式 `transport = grpc` 才会选中 gRPC。等 gRPC 流式调用实现后再恢复探测语义。
 
 ## 八大系统
 
@@ -94,7 +94,7 @@ watchPrefix(prefix, callback, [...])
 ```
 
 **断线重连机制：**  
-`HttpTransport::watch()` 在检测到 EOF 时自动从 `lastRevision` 重建连接，并随机选择新端点，确保不丢事件且支持故障转移。非阻塞 I/O（`stream_set_blocking(false)`）避免阻塞 PHP 进程。
+`HttpTransport::watch()` 在检测到 EOF 时自动从 `lastRevision` 重建连接，并随机选择新端点，确保不丢事件且支持故障转移。cURL 驱动通过写回调与进度回调边收边分帧；流驱动采用阻塞读 + 200ms 短超时轮询取消信号。**不使用 `stream_select`**（chunked 响应的 dechunk 过滤器会让 PHP 8 抛 `ValueError`）。
 
 **回调事件格式：**
 ```php
@@ -190,8 +190,9 @@ lock().leader(name)                             → 当前持有者
 
 ```php
 interface TransportInterface {
-    public function send(string $path, array $body): array;
-    public function sendRaw(string $path): string;
+    public function send(string $path, array $body, ?float $timeout = null): array;
+    public function sendRaw(string $path, ?float $timeout = null): string;
+    public function sendStream(string $path, callable $onBlob, ?float $timeout = null): void;
     public function watch(string $key, string $rangeEnd, int $startRevision, callable $onEvent, array $options = []): void;
 }
 ```
@@ -205,9 +206,6 @@ interface TransportInterface {
 - **Watch：** cURL 写回调（默认驱动）或阻塞读 + 短超时（流驱动）。**不能用 `stream_select`**：真实 etcd 的 `/v3/watch` 是 chunked 响应，PHP 的 http 封装会挂 dechunk 过滤器，带过滤器的流无法转成可 select 的 fd，PHP 8 直接抛 `ValueError`。
 - **认证：** etcd v3 只认 `/v3/auth/authenticate` 换来的 token（裸 `Authorization: <token>`，不接受 Basic，也不接受 `Bearer` 前缀）。配置 `auth` 后自动换取并缓存，401 时重认证一次。
 - **重试：** 只在"请求根本没到达服务端"（拒绝连接 / DNS 失败）时重试；只读接口额外容忍 5xx 与超时。写操作遇 5xx/超时不重试——重放会让 CAS 被应用两次并返回错误的分支结果。
-- **认证：** HTTP Basic Auth 头（`Authorization: Basic <base64>`）
-- **重试：** 连接级失败自动重试（默认 2 次，间隔 100ms），认证和服务器错误不重试
-- **Watch：** `fopen()` + `stream_context_create` 分块读取，非阻塞 I/O，断线自动重连
 
 ### GrpcTransport（一元 RPC）
 
@@ -222,7 +220,7 @@ interface TransportInterface {
 ```
 config['transport'] === 'grpc'  → GrpcTransport
 config['transport'] === 'http'  → HttpTransport
-config['transport'] === 'auto'  → 检测 gRPC → 可用则 GrpcTransport，否则 HttpTransport
+config['transport'] === 'auto'  → HttpTransport（gRPC 流式未实现，暂不自动探测）
 ```
 
 ## 异常体系
@@ -235,8 +233,8 @@ RuntimeException
       └── KeyNotFoundException   // getOrFail() 找不到 key
 ```
 
-- `ConnectionException`：仅在连接层失败时抛出，会触发重试
-- `AuthException`：HTTP 401 响应，不重试
+- `ConnectionException`：连接层失败（可重试的按重试策略重试）
+- `AuthException`：认证失败（HTTP 401 / gRPC UNAUTHENTICATED、PERMISSION_DENIED），不重试
 - `EtcdException`：其他 etcd 服务端错误（4xx/5xx + error message）
 - `KeyNotFoundException`：仅在显式调用 `getOrFail()` 时抛出
 
@@ -296,13 +294,12 @@ RuntimeException
         'password' => '',                // etcd 密码
     ],
     'options' => [
-        'grpc' => ['grpc_target_persist' => true],
-        'http' => ['verify_peer' => true],
+        'ssl' => ['verify_peer' => true], // 仅 HTTP 原生驱动（curl / stream）
     ],
 ]
 ```
 
-环境变量：`ETCD_ENDPOINTS` | `ETCD_TRANSPORT` | `ETCD_DRIVER` | `ETCD_TIMEOUT` | `ETCD_RETRY` | `ETCD_USER` | `ETCD_PASSWORD`
+环境变量：`ETCD_ENDPOINTS` | `ETCD_TRANSPORT` | `ETCD_SCHEME` | `ETCD_DRIVER` | `ETCD_TIMEOUT` | `ETCD_RETRY` | `ETCD_USER` | `ETCD_PASSWORD`
 
 ## 依赖关系
 

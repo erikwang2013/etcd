@@ -52,10 +52,9 @@ class AuthClient
      *
      * You rarely need this. Configuring `auth.user` / `auth.password` on the
      * transport (HTTPS only) makes every call authenticate lazily by itself,
-     * and the transport caches the token it receives here, so a client with
-     * credentials configured is authorised for later requests after this call.
-     * With no credentials configured the returned token is *not* attached to
-     * later requests — pass it yourself if you need that.
+     * and the transport caches the token it receives here, so later requests
+     * through this client use it automatically whether or not credentials were
+     * configured.
      *
      * @throws EtcdException when etcd refuses the credentials (a bad user name
      *                       or password is HTTP 400, reported as a plain

@@ -29,7 +29,7 @@ class ElectionClientTest extends TestCase
     }
 
     /** The same leader as /v3/election/leader reports it: a KeyValue, no name. */
-    private static function kvResponse(?string $value = 'owner-1'): array
+    private static function kvResponse(?string $value = 'owner-1', string $lease = '42'): array
     {
         return [
             'header' => ['revision' => '9'],
@@ -39,7 +39,7 @@ class ElectionClientTest extends TestCase
                 'mod_revision'    => '12',
                 'version'         => '2',
                 'value'           => base64_encode((string) $value),
-                'lease'           => '42',
+                'lease'           => $lease,
             ],
         ];
     }
@@ -109,6 +109,18 @@ class ElectionClientTest extends TestCase
         $this->assertSame(7, $leader['rev']);
         $this->assertSame(42, $leader['lease']);
         $this->assertSame('owner-1', $leader['value']);
+    }
+
+    #[Test]
+    public function leaderKeepsALeaseIdTooLargeForAnIntAsAString(): void
+    {
+        $t = new FakeTransport();
+        $t->addResponse(self::kvResponse(null, '10276657743932975437'));
+        $client = new ElectionClient($t);
+
+        $leader = $client->leader('locks/a');
+
+        $this->assertSame('10276657743932975437', $leader['lease']);
     }
 
     #[Test]

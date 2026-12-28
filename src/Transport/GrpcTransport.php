@@ -164,10 +164,13 @@ class GrpcTransport implements TransportInterface
         // A channel addresses "host:port". A scheme in front of it (configs tend
         // to carry "http://host:2379", the HTTP transport strips it) leaves gRPC
         // resolving a name that does not exist.
-        $this->endpoints = array_values(array_map(
+        $this->endpoints = array_values(array_filter(array_map(
             static fn (string $e): string => preg_replace('#^(?:[a-z][a-z0-9+.\-]*://)|/.*$#i', '', trim($e)),
             $endpoints
-        ));
+        ), static fn (string $e): bool => $e !== ''));
+        if ($this->endpoints === []) {
+            throw new ConnectionException('No etcd endpoints configured');
+        }
         $this->config = $config;
         $this->currentEndpoint = $this->endpoints[0];
         if (!empty($config['auth']['user'] ?? null)) {

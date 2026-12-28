@@ -9,7 +9,10 @@
  */
 
 return [
-    'endpoints' => explode(',', getenv('ETCD_ENDPOINTS') ?: '127.0.0.1:2379'),
+    'endpoints' => array_values(array_filter(
+        array_map('trim', explode(',', getenv('ETCD_ENDPOINTS') ?: '127.0.0.1:2379')),
+        static fn (string $e): bool => $e !== ''
+    )),
     'transport' => getenv('ETCD_TRANSPORT') ?: 'auto',
     'driver'    => getenv('ETCD_DRIVER') ?: 'auto',   // auto | curl | stream
     'scheme'    => getenv('ETCD_SCHEME') ?: 'http',

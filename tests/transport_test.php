@@ -314,6 +314,46 @@ Cases::run('snapshot: collection over the stream driver behaves like the curl dr
     assert(($range['kvs'][0]['key'] ?? null) === base64_encode('a'), 'stream send() decode failed: ' . json_encode($range));
 });
 
+Cases::run('snapshot: sendStream surfaces HTTP errors instead of parsing the body as frames', function () use ($transport, $streamTransport) {
+    foreach (['curl' => $transport, 'stream' => $streamTransport] as $driver => $t) {
+        $blobs = [];
+        try {
+            $t->sendStream('/v3/does-not-exist', static function (string $blob) use (&$blobs): void {
+                $blobs[] = $blob;
+            });
+            assert(false, "{$driver}: sendStream should raise on 404");
+        } catch (EtcdException $e) {
+            assert(str_contains($e->getMessage(), '404'), "{$driver}: message should mention 404: " . $e->getMessage());
+            assert(!str_contains($e->getMessage(), 'Expected a stream frame'), "{$driver}: error body was parsed as a frame: " . $e->getMessage());
+        }
+        assert($blobs === [], "{$driver}: no blob should be emitted for an HTTP error");
+    }
+});
+
+Cases::run('snapshot: a trailing frame without newline is flushed', function () use ($transport, $streamTransport) {
+    foreach (['curl' => $transport, 'stream' => $streamTransport] as $driver => $t) {
+        $blobs = [];
+        $t->sendStream('/v3/maintenance/snapshot-single', static function (string $blob) use (&$blobs): void {
+            $blobs[] = $blob;
+        });
+        assert($blobs === ['tail'], "{$driver}: trailing frame lost: " . json_encode($blobs));
+    }
+});
+
+Cases::run('snapshot: the stream driver enforces the configured timeout while data trickles', function () use ($endpoint) {
+    $slow = new HttpTransport([$endpoint], ['driver' => 'stream', 'timeout' => 0.15, 'retry' => 0]);
+    $started = microtime(true);
+    try {
+        $slow->sendStream('/v3/maintenance/slow-snapshot', static function (string $blob): void {
+        });
+        assert(false, 'a snapshot that keeps trickling past its timeout should be cut off');
+    } catch (ConnectionException $e) {
+        assert(str_contains($e->getMessage(), 'timed out'), 'unexpected timeout message: ' . $e->getMessage());
+    }
+    $elapsed = microtime(true) - $started;
+    assert($elapsed < 0.45, sprintf('timeout took %.3fs instead of honoring the 0.15s default', $elapsed));
+});
+
 // snapshotTo — the streaming-to-disk half, over a real HTTP stream
 $snapDir = sys_get_temp_dir() . '/etcd-snapshot-to-' . bin2hex(random_bytes(6));
 mkdir($snapDir, 0700);
@@ -414,6 +454,22 @@ Cases::run('auth: the client surfaces the server error text for a refused reques
         assert(false, 'a request without credentials should be refused');
     } catch (EtcdException $e) {
         assert(str_contains($e->getMessage(), 'user name is empty'), 'expected etcd error text, got: ' . $e->getMessage());
+    }
+});
+
+Cases::run('auth: watch error bodies reach the caller on both drivers', function () use ($authEndpoint) {
+    $drivers = ['stream' => new HttpTransport([$authEndpoint], ['scheme' => 'http', 'timeout' => 5.0, 'retry' => 0, 'driver' => 'stream'])];
+    if (function_exists('curl_init')) {
+        $drivers['curl'] = new HttpTransport([$authEndpoint], ['scheme' => 'http', 'timeout' => 5.0, 'retry' => 0, 'driver' => 'curl']);
+    }
+    foreach ($drivers as $driver => $t) {
+        try {
+            $t->watch('k', '', 0, static function (): void {
+            });
+            assert(false, "{$driver}: watch without credentials should be refused");
+        } catch (EtcdException $e) {
+            assert(str_contains($e->getMessage(), 'user name is empty'), "{$driver}: expected server error text, got: " . $e->getMessage());
+        }
     }
 });
 

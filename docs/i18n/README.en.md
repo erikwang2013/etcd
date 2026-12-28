@@ -29,7 +29,7 @@ A PHP etcd v3 client — dual-mode transport (full-featured HTTP / gRPC unary RP
 
 ## Requirements
 
-- PHP >= 8.1
+- PHP >= 8.0
 - etcd v3.x server
 - Any one HTTP path: ext-curl, PHP's stream wrapper (allow_url_fopen), or a PSR-18 client of your own — picked automatically, with a clear error when none is available
 

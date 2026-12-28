@@ -240,6 +240,23 @@ class KvClientTest extends TestCase
     }
 
     #[Test]
+    public function getKeepsALeaseIdTooLargeForAnIntAsAString(): void
+    {
+        $t = new FakeTransport();
+        $t->addResponse([
+            'kvs' => [[
+                'key'   => base64_encode('k'),
+                'lease' => '10276657743932975437',
+            ]],
+        ]);
+        $client = new KvClient($t);
+
+        $kv = $client->get('k')['kvs'][0];
+
+        $this->assertSame('10276657743932975437', $kv['lease']);
+    }
+
+    #[Test]
     public function getFallsBackCountToKvsWhenMissing(): void
     {
         $t = new FakeTransport();
@@ -349,6 +366,32 @@ class KvClientTest extends TestCase
         $client->deleteByPrefix('foo');
 
         $this->assertSame(base64_encode(EtcdClient::prefixToRangeEnd('foo')), $t->sent[0][1]['range_end']);
+    }
+
+    #[Test]
+    public function deleteByPrefixOfSlashSendsTheNulRangeEnd(): void
+    {
+        $t = new FakeTransport();
+        $t->addResponse([]);
+        $client = new KvClient($t);
+
+        $client->deleteByPrefix('/');
+
+        // prefixToRangeEnd('/') is "0"; empty("0") must not drop it.
+        $this->assertSame(base64_encode('/'), $t->sent[0][1]['key']);
+        $this->assertSame(base64_encode('0'), $t->sent[0][1]['range_end']);
+    }
+
+    #[Test]
+    public function deleteHonorsARangeEndOfZero(): void
+    {
+        $t = new FakeTransport();
+        $t->addResponse([]);
+        $client = new KvClient($t);
+
+        $client->delete('k', ['rangeEnd' => '0']);
+
+        $this->assertSame(base64_encode('0'), $t->sent[0][1]['range_end']);
     }
 
     #[Test]

@@ -29,7 +29,7 @@ Cliente PHP para etcd v3 — transporte duplo (HTTP completo / gRPC para RPCs un
 
 ## Requisitos
 
-- PHP >= 8.1
+- PHP >= 8.0
 - Servidor etcd v3.x
 - Basta um caminho HTTP: ext-curl, o wrapper de streams do PHP (allow_url_fopen) ou seu próprio cliente PSR-18 — escolhido automaticamente, com erro claro quando nenhum existe
 

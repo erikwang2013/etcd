@@ -39,6 +39,14 @@ class GrpcTransportTest extends TestCase
     }
 
     #[Test]
+    public function blankEndpointsAreRejected(): void
+    {
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('No etcd endpoints configured');
+        new GrpcTransport([' ', 'http://']);
+    }
+
+    #[Test]
     public function credentialsAreRefusedOnAPlaintextChannel(): void
     {
         $this->expectException(ConnectionException::class);

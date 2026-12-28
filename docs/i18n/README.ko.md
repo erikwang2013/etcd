@@ -29,7 +29,7 @@ PHP etcd v3 클라이언트 —— 이중 모드 전송(HTTP 전체 기능 / gRP
 
 ## 요구 사항
 
-- PHP >= 8.1
+- PHP >= 8.0
 - etcd v3.x 서버
 - HTTP 경로 중 하나면 충분합니다: ext-curl, PHP 스트림 래퍼(allow_url_fopen), 또는 직접 준비한 PSR-18 클라이언트 — 자동 선택되며 모두 불가능하면 명확한 오류를 줍니다
 
