@@ -283,9 +283,9 @@ $auth->role()->get('reader');                        // inspect permissions
 $auth->role()->list();                               // list roles
 
 // grant a permission (permType: 0=READ, 1=WRITE, 2=READWRITE)
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // read /data/ prefix
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // read and write
-$auth->role()->revokePermission('reader', '/data/', "\0");     // revoke
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // read /data/ prefix
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // read and write
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // revoke
 $auth->role()->delete('reader');
 
 // === auth switch ===
@@ -362,7 +362,7 @@ $status = $etcd->maintenance()->status();
 
 // alarms
 $alarms = $etcd->maintenance()->alarm();                    // inspect alarms
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // clear a NOSPACE alarm
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // clear a NOSPACE alarm
 
 // defragment (reclaim storage)
 $etcd->maintenance()->defragment();
@@ -613,11 +613,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # package definition: PSR-4 autoload + Laravel / Hyperf / Yii2 / Yii3 discovery
-├── phpunit.xml.dist                 # PHPUnit config (unit / integration suites)
+├── phpunit.xml.dist                 # PHPUnit config (unit suite)
 ├── protos/                          # etcd v3.5 upstream protos + generation script + generated output (for gRPC)
 ├── .github/workflows/ci.yml         # pre-merge gate: unit matrix / syntax floor / integration / i18n docs
 ├── config/etcd.php                  # default config published to each framework (reads ETCD_* env vars)
-├── .github/workflows/release.yml    # release automation on tag
+├── .github/workflows/release.yml    # auto-tag and release on push to main
 ├── scripts/i18n/                    #   docs tooling: catalogs, diagram builder, translation checks
 ├── docs/                            # documentation and diagrams
 │   ├── design-cn.md                 #   design document
@@ -654,11 +654,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin (params + di)
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin (params + di)
 └── tests/
     ├── Unit/                        # unit tests (per client / transport / adapter / message class)
-    ├── Integration/                 # integration tests (against a real etcd)
+    ├── transport_test.php           # integration tests (against a real etcd)
     └── Support/                     # FakeTransport, PSR HTTP stubs
 ```
 

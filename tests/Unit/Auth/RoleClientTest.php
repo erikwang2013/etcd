@@ -181,4 +181,22 @@ class RoleClientTest extends TestCase
 
         $this->assertSame('foo0', base64_decode($transport->sent[0][1]['range_end'], true));
     }
+
+    #[Test]
+    public function getToleratesMalformedPermissionEntries(): void
+    {
+        $transport = (new FakeTransport())->addResponse([
+            'perm' => [
+                'garbage',
+                ['permType' => ['WRITE'], 'key' => ['x'], 'range_end' => 5],
+                ['permType' => 'read', 'key' => base64_encode('k')],
+            ],
+        ]);
+        $result = (new RoleClient($transport))->get('admin');
+
+        $this->assertSame([
+            ['permType' => 0, 'key' => '', 'range_end' => ''],
+            ['permType' => 0, 'key' => 'k', 'range_end' => ''],
+        ], $result['perm']);
+    }
 }

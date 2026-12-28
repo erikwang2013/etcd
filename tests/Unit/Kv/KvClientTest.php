@@ -419,4 +419,32 @@ class KvClientTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $client->put('k', 'v');
     }
+
+    #[Test]
+    public function getRejectsNonStringSortOptionsWithoutAWarning(): void
+    {
+        $t = new FakeTransport();
+        $client = new KvClient($t);
+
+        try {
+            $client->get('k', ['sortOrder' => ['ascend']]);
+            $this->fail('expected InvalidArgumentException');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('Invalid sortOrder: array', $e->getMessage());
+        }
+        $this->assertSame([], $t->sent);
+    }
+
+    #[Test]
+    public function getToleratesMalformedKeyValueFields(): void
+    {
+        $t = new FakeTransport();
+        $t->addResponse(['kvs' => [['key' => ['x'], 'value' => ['y']]]]);
+        $client = new KvClient($t);
+
+        $kv = $client->get('k')['kvs'][0];
+
+        $this->assertSame('', $kv['key']);
+        $this->assertSame('', $kv['value']);
+    }
 }

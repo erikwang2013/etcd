@@ -215,10 +215,12 @@ class KvClient
             if (empty($o[$option])) {
                 continue;
             }
-            if (!isset($allowed[$o[$option]])) {
-                throw new \InvalidArgumentException("Invalid {$option}: {$o[$option]}");
+            $value = $o[$option];
+            if (!is_string($value) || !isset($allowed[$value])) {
+                $shown = is_scalar($value) ? (string) $value : get_debug_type($value);
+                throw new \InvalidArgumentException("Invalid {$option}: {$shown}");
             }
-            $body[$field] = $allowed[$o[$option]];
+            $body[$field] = $allowed[$value];
         }
         if (!empty($o['serializable'])) {
             $body['serializable'] = true;
@@ -234,7 +236,8 @@ class KvClient
 
     private function rangeEndOf(array $o): string
     {
-        return (string) ($o['rangeEnd'] ?? $o['range_end'] ?? '');
+        $rangeEnd = $o['rangeEnd'] ?? $o['range_end'] ?? '';
+        return is_scalar($rangeEnd) ? (string) $rangeEnd : '';
     }
 
     private function decodeRangeResponse(array $r): array

@@ -232,4 +232,14 @@ class LeaseClientTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $client->grant(60);
     }
+
+    #[Test]
+    public function timeToLiveSkipsNonStringKeysAndDecodesTheRest(): void
+    {
+        $t = new FakeTransport();
+        $t->addResponse(['keys' => [base64_encode('/k'), ['nope'], 5]]);
+        $client = new LeaseClient($t);
+
+        $this->assertSame(['/k', '5'], $client->timeToLive(1, true)['keys']);
+    }
 }

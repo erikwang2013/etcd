@@ -53,9 +53,14 @@ class HttpTransport implements TransportInterface
 
     public function __construct(array $endpoints, array $config = [])
     {
-        // Accept "host:port", "http://host:port" and "[::1]:2379" alike; the
+        // Accept "host:port", "http://host:2379" and "[::1]:2379" alike; the
         // scheme comes from config['scheme'], so a scheme in here used to end up
         // as "http://https://host:2379" and fail DNS.
+        $scheme = strtolower((string) ($config['scheme'] ?? 'http'));
+        if ($scheme !== 'http' && $scheme !== 'https') {
+            throw new ConnectionException("Unsupported etcd URL scheme '{$scheme}': expected http or https.");
+        }
+        $config['scheme'] = $scheme;
         $this->endpoints = array_values(array_filter(array_map(
             static fn(string $e): string => preg_replace('#^[a-z][a-z0-9+.\-]*://#i', '', trim($e)),
             $endpoints
@@ -63,11 +68,18 @@ class HttpTransport implements TransportInterface
         if ($this->endpoints === []) {
             throw new ConnectionException('No etcd endpoints configured');
         }
+        foreach ($this->endpoints as $endpoint) {
+            // Whitespace or control bytes would corrupt the request URL (and an
+            // embedded CRLF is header injection with extra steps).
+            if (preg_match('/[\x00-\x20\x7f]/', $endpoint)) {
+                throw new ConnectionException('Invalid etcd endpoint: ' . json_encode($endpoint));
+            }
+        }
         $this->config = $config;
         if (!empty($config['auth']['user'] ?? null)) {
             $this->username = (string) $config['auth']['user'];
             $this->password = (string) ($config['auth']['password'] ?? '');
-            if (($config['scheme'] ?? 'http') !== 'https') {
+            if ($scheme !== 'https') {
                 throw new ConnectionException('Refusing to send etcd credentials over plaintext HTTP. Set scheme=https (ETCD_SCHEME=https) or leave auth empty.');
             }
         }
@@ -159,7 +171,7 @@ class HttpTransport implements TransportInterface
     {
         // The constructor refuses configured credentials over plaintext, but
         // AuthClient::authenticate() can still post a password here directly.
-        if ($path === '/v3/auth/authenticate' && ($this->config['scheme'] ?? 'http') !== 'https') {
+        if ($path === '/v3/auth/authenticate' && $this->config['scheme'] !== 'https') {
             throw new ConnectionException('Refusing to send etcd credentials over plaintext HTTP. Set scheme=https (ETCD_SCHEME=https).');
         }
 
@@ -167,7 +179,11 @@ class HttpTransport implements TransportInterface
         // `[]` and is rejected with "cannot unmarshal array into Go value of
         // type map[string]json.RawMessage". Zero-argument RPCs need `{}`.
         $payload = $body === [] ? new \stdClass() : $body;
-        $bodyJson = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        try {
+            $bodyJson = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        } catch (\JsonException $e) {
+            throw new EtcdException('Unable to encode etcd request as JSON: ' . $e->getMessage(), previous: $e);
+        }
         $idempotent = self::isIdempotent($path);
 
         return $this->withRetry($path, $idempotent, function (string $url) use ($bodyJson, $path, $idempotent, $timeout): array {
@@ -177,8 +193,8 @@ class HttpTransport implements TransportInterface
                 // An explicit authenticate() reuses whatever token this returns,
                 // so AuthClient can expose the token flow without the transport
                 // interface growing an HTTP-specific method.
-                if ($path === '/v3/auth/authenticate' && isset($decoded['token'])) {
-                    $this->token = (string) $decoded['token'];
+                if ($path === '/v3/auth/authenticate' && is_string($decoded['token'] ?? null)) {
+                    $this->token = $decoded['token'];
                 }
                 return $decoded;
             } catch (\JsonException $e) {
@@ -394,6 +410,8 @@ class HttpTransport implements TransportInterface
             if ($lastRevision === $deliveredBefore) {
                 usleep($backoffMs * 1000);
                 $backoffMs = min($backoffMs * 2, 2000);
+            } else {
+                $backoffMs = 100;   // events flowed: reset the reconnect backoff
             }
         }
     }
@@ -418,6 +436,7 @@ class HttpTransport implements TransportInterface
         // short count, and rethrow once curl_exec() returns.
         $pending = null;
 
+        $connectTimeoutMs = max(1, (int) round((float) ($this->config['timeout'] ?? 5.0) * 1000));
         $ch = curl_init();
         curl_setopt_array($ch, [
             CURLOPT_URL            => $url,
@@ -425,7 +444,7 @@ class HttpTransport implements TransportInterface
             CURLOPT_POSTFIELDS     => $payload,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_CONNECTTIMEOUT => (float) ($this->config['timeout'] ?? 5.0),
+            CURLOPT_CONNECTTIMEOUT_MS => $connectTimeoutMs,
             CURLOPT_TIMEOUT        => 0,        // a watch is long-lived by design
             CURLOPT_BUFFERSIZE     => 65536,
             CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$status): int {
@@ -697,6 +716,7 @@ class HttpTransport implements TransportInterface
                     if ($auth !== '') {
                         $headers[] = $auth;
                     }
+                    $connectTimeoutMs = max(1, (int) round((float) ($this->config['timeout'] ?? 5.0) * 1000));
                     $ch = curl_init();
                     $pending = null;
                     $status = 0;
@@ -707,7 +727,7 @@ class HttpTransport implements TransportInterface
                         CURLOPT_POSTFIELDS     => '{}',
                         CURLOPT_HTTPHEADER     => $headers,
                         CURLOPT_FOLLOWLOCATION => false,
-                        CURLOPT_CONNECTTIMEOUT => (float) ($this->config['timeout'] ?? 5.0),
+                        CURLOPT_CONNECTTIMEOUT_MS => $connectTimeoutMs,
                         CURLOPT_TIMEOUT_MS     => max(1, (int) round(($timeout ?? (float) ($this->config['timeout'] ?? 5.0)) * 1000)),
                         CURLOPT_BUFFERSIZE     => 65536,
                         CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$status): int {
@@ -1013,17 +1033,23 @@ class HttpTransport implements TransportInterface
         if ($this->username === '') {
             throw new AuthException('No credentials configured (auth.user / auth.password).');
         }
-        $payload = json_encode(['name' => $this->username, 'password' => $this->password], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        try {
+            $payload = json_encode(['name' => $this->username, 'password' => $this->password], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        } catch (\JsonException $e) {
+            throw new AuthException('etcd authentication failed: credentials cannot be encoded as JSON: ' . $e->getMessage(), previous: $e);
+        }
         [$status, $body] = $this->performRequest($this->endpointUrl('/v3/auth/authenticate', $this->pickEndpoint()), $payload, '');
 
         $data = json_decode($body, true);
         $token = is_array($data) ? ($data['token'] ?? '') : '';
-        if ($status !== 200 || $token === '') {
-            $message = is_array($data) ? ($data['message'] ?? $data['error'] ?? "HTTP {$status}") : "HTTP {$status}";
+        if ($status !== 200 || !is_string($token) || $token === '') {
+            $message = is_array($data)
+                ? self::describeError($data['message'] ?? $data['error'] ?? "HTTP {$status}")
+                : "HTTP {$status}";
             throw new AuthException("etcd authentication failed: {$message}");
         }
 
-        return $this->token = (string) $token;
+        return $this->token = $token;
     }
 
     private function ensureToken(): string

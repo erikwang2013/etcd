@@ -34,10 +34,15 @@ class RoleClient
         $response = $this->transport->send('/v3/auth/role/get', ['role' => $role]);
         $perms = [];
         foreach ($response['perm'] ?? [] as $p) {
+            if (!is_array($p)) {
+                continue;
+            }
+            $key = $p['key'] ?? '';
+            $rangeEnd = $p['range_end'] ?? '';
             $perms[] = [
                 'permType'  => self::parsePermType($p['permType'] ?? 0),
-                'key'       => ($d = base64_decode($p['key'] ?? '', true)) !== false ? $d : ($p['key'] ?? ''),
-                'range_end' => ($d = base64_decode($p['range_end'] ?? '', true)) !== false ? $d : ($p['range_end'] ?? ''),
+                'key'       => is_string($key) ? self::decodeB64($key) : '',
+                'range_end' => is_string($rangeEnd) ? self::decodeB64($rangeEnd) : '',
             ];
         }
         return [
@@ -63,7 +68,16 @@ class RoleClient
         if (is_numeric($permType)) {
             return (int) $permType;
         }
-        return ['READ' => 0, 'WRITE' => 1, 'READWRITE' => 2][$permType] ?? 0;
+        if (is_string($permType)) {
+            return ['READ' => 0, 'WRITE' => 1, 'READWRITE' => 2][strtoupper($permType)] ?? 0;
+        }
+        return 0;
+    }
+
+    private static function decodeB64(string $raw): string
+    {
+        $decoded = base64_decode($raw, true);
+        return $decoded !== false ? $decoded : $raw;
     }
 
     public function delete(string $role): array

@@ -283,9 +283,9 @@ $auth->role()->get('reader');                        // права роли
 $auth->role()->list();                               // все роли
 
 // выдача прав (permType: 0=READ, 1=WRITE, 2=READWRITE)
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // право чтения для префикса /data/
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // право чтения и записи
-$auth->role()->revokePermission('reader', '/data/', "\0");     // отозвать права
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // право чтения для префикса /data/
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // право чтения и записи
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // отозвать права
 $auth->role()->delete('reader');
 
 // === включение и выключение auth ===
@@ -362,7 +362,7 @@ $status = $etcd->maintenance()->status();
 
 // управление тревогами
 $alarms = $etcd->maintenance()->alarm();                    // посмотреть тревоги
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // снять тревогу NOSPACE
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // снять тревогу NOSPACE
 
 // дефрагментация (возвращает место)
 $etcd->maintenance()->defragment();
@@ -613,11 +613,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # описание пакета: автозагрузка PSR-4 + автообнаружение Laravel / Hyperf / Yii2 / Yii3
-├── phpunit.xml.dist                 # конфиг PHPUnit (наборы unit / integration)
+├── phpunit.xml.dist                 # конфиг PHPUnit (набор unit)
 ├── protos/                          # upstream-proto etcd v3.5 + скрипт генерации + сгенерированный код (для gRPC)
 ├── .github/workflows/ci.yml         # гейт перед слиянием: матрица unit-тестов / порог синтаксиса / интеграция / документация i18n
 ├── config/etcd.php                  # конфиг по умолчанию для публикации (читает переменные ETCD_*)
-├── .github/workflows/release.yml    # автопубликация при создании тега
+├── .github/workflows/release.yml    # автотег и публикация при push в main
 ├── scripts/i18n/                    #   инструменты документации: каталоги, сборка схем, проверка переводов
 ├── docs/                            # документация и схемы
 │   ├── design-cn.md                 #   документ с дизайном
@@ -654,11 +654,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin (params + di)
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin (params + di)
 └── tests/
     ├── Unit/                        # unit-тесты (по клиентам / транспорту / адаптерам / классам сообщений)
-    ├── Integration/                 # интеграционные тесты (против настоящего etcd)
+    ├── transport_test.php           # интеграционные тесты (против настоящего etcd)
     └── Support/                     # FakeTransport, HTTP-стабы PSR
 ```
 

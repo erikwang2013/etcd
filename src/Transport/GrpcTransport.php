@@ -164,6 +164,11 @@ class GrpcTransport implements TransportInterface
         // A channel addresses "host:port". A scheme in front of it (configs tend
         // to carry "http://host:2379", the HTTP transport strips it) leaves gRPC
         // resolving a name that does not exist.
+        $scheme = strtolower((string) ($config['scheme'] ?? 'http'));
+        if ($scheme !== 'http' && $scheme !== 'https') {
+            throw new ConnectionException("Unsupported etcd URL scheme '{$scheme}': expected http or https.");
+        }
+        $config['scheme'] = $scheme;
         $this->endpoints = array_values(array_filter(array_map(
             static fn (string $e): string => preg_replace('#^(?:[a-z][a-z0-9+.\-]*://)|/.*$#i', '', trim($e)),
             $endpoints
@@ -171,12 +176,17 @@ class GrpcTransport implements TransportInterface
         if ($this->endpoints === []) {
             throw new ConnectionException('No etcd endpoints configured');
         }
+        foreach ($this->endpoints as $endpoint) {
+            if (preg_match('/[\x00-\x20\x7f]/', $endpoint)) {
+                throw new ConnectionException('Invalid etcd endpoint: ' . json_encode($endpoint));
+            }
+        }
         $this->config = $config;
         $this->currentEndpoint = $this->endpoints[0];
         if (!empty($config['auth']['user'] ?? null)) {
             $this->username = (string) $config['auth']['user'];
             $this->password = (string) ($config['auth']['password'] ?? '');
-            if (($config['scheme'] ?? 'http') !== 'https') {
+            if ($scheme !== 'https') {
                 throw new ConnectionException('Refusing to send etcd credentials over a plaintext gRPC channel. Set scheme=https (ETCD_SCHEME=https) or leave auth empty.');
             }
         }
@@ -189,7 +199,7 @@ class GrpcTransport implements TransportInterface
     {
         // Explicit authenticate() carries the password in the body; the
         // constructor only covers credentials configured up front.
-        if ($path === '/v3/auth/authenticate' && ($this->config['scheme'] ?? 'http') !== 'https') {
+        if ($path === '/v3/auth/authenticate' && $this->config['scheme'] !== 'https') {
             throw new ConnectionException('Refusing to send etcd credentials over a plaintext gRPC channel. Set scheme=https (ETCD_SCHEME=https).');
         }
 
@@ -207,8 +217,8 @@ class GrpcTransport implements TransportInterface
         // An explicit authenticate() reuses whatever token this returns, exactly
         // as the HTTP transport caches it, so AuthClient can expose the token
         // flow without the transport interface growing an HTTP-specific method.
-        if ($path === '/v3/auth/authenticate' && isset($decoded['token'])) {
-            $this->token = (string) $decoded['token'];
+        if ($path === '/v3/auth/authenticate' && is_string($decoded['token'] ?? null)) {
+            $this->token = $decoded['token'];
         }
 
         return $decoded;

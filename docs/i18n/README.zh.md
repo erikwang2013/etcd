@@ -305,9 +305,9 @@ $auth->role()->get('reader');                        // 查看角色权限
 $auth->role()->list();                               // 列出所有角色
 
 // 授予权限（permType: 0=READ, 1=WRITE, 2=READWRITE）
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // 对 /data/ 前缀的读权限
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // 读写权限
-$auth->role()->revokePermission('reader', '/data/', "\0");     // 撤销权限
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // 对 /data/ 前缀的读权限
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // 读写权限
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // 撤销权限
 $auth->role()->delete('reader');
 
 // === 认证开关 ===
@@ -387,7 +387,7 @@ $status = $etcd->maintenance()->status();
 
 // 告警管理
 $alarms = $etcd->maintenance()->alarm();                    // 查看告警
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // 清除 NOSPACE 告警
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // 清除 NOSPACE 告警
 
 // 碎片整理（回收存储空间）
 $etcd->maintenance()->defragment();
@@ -402,7 +402,7 @@ file_put_contents('/backup/etcd-snapshot.db', $snapshot);
 // 大库请用流式落盘：不把整个数据库读进内存
 $bytes = $etcd->maintenance()->snapshotTo('/backup/etcd-snapshot.db');
 // 先写临时文件、校验末尾 32 字节的 sha256 摘要通过后才改名，
-// 所以中断不会留下一个"看着像备份"的残file；返回写入字节数。
+// 所以中断不会留下一个"看着像备份"的残文件；返回写入字节数。
 ```
 
 ## 传输模式
@@ -638,11 +638,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # 包定义：PSR-4 自动加载 + Laravel / Hyperf / Yii2 / Yii3 自动发现
-├── phpunit.xml.dist                 # PHPUnit 配置（unit / integration 两套套件）
+├── phpunit.xml.dist                 # PHPUnit 配置（unit 套件）
 ├── protos/                          # etcd v3.5 上游 proto + 生成脚本 + 生成产物（gRPC 用）
 ├── .github/workflows/ci.yml         # 合并前门禁：单测矩阵 / 语法底线 / 集成 / i18n 文档
 ├── config/etcd.php                  # 默认配置，供各框架发布（读取 ETCD_* 环境变量）
-├── .github/workflows/release.yml    # 打 tag 时自动发布
+├── .github/workflows/release.yml    # 推送到 main 时自动计算版本、打 tag 并发布
 ├── scripts/i18n/                    #   文档工具：词条目录、设计图生成、翻译校验
 ├── docs/                            # 文档与设计图
 │   ├── design-cn.md                 #   设计文档
@@ -679,11 +679,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin（params + di）
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin（params + di）
 └── tests/
     ├── Unit/                        # 单元测试（逐客户端 / 传输 / 适配器 / 消息类）
-    ├── Integration/                 # 集成测试（对接真实 etcd）
+    ├── transport_test.php           # 集成测试（对接真实 etcd）
     └── Support/                     # FakeTransport、PSR HTTP 桩
 ```
 
