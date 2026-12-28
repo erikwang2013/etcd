@@ -29,7 +29,7 @@ Klien etcd v3 untuk PHP —— transport dua mode (HTTP fitur penuh / gRPC RPC u
 
 ## Persyaratan
 
-- PHP >= 8.1
+- PHP >= 8.0
 - Server etcd v3.x
 - Cukup satu jalur HTTP: ext-curl, stream wrapper PHP (allow_url_fopen), atau klien PSR-18 Anda sendiri — dipilih otomatis, dengan pesan jelas bila tidak ada
 

@@ -31,7 +31,7 @@ PHP etcd v3 客户端 —— 双模传输（HTTP 全功能 / gRPC 一元 RPC）�
 
 ## 要求
 
-- PHP >= 8.1
+- PHP >= 8.0
 - etcd v3.x 服务端
 - HTTP 通道任选其一即可：ext-curl、PHP 流封装（allow_url_fopen）、或自备 PSR-18 客户端 —— 自动选择，都不可用时给出明确提示
 
