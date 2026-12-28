@@ -283,9 +283,9 @@ $auth->role()->get('reader');                        // 역할 권한 조회
 $auth->role()->list();                               // 역할 목록
 
 // 권한 부여 (permType: 0=READ, 1=WRITE, 2=READWRITE)
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // /data/ 접두사 읽기 권한
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // 읽기/쓰기 권한
-$auth->role()->revokePermission('reader', '/data/', "\0");     // 권한 회수
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // /data/ 접두사 읽기 권한
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // 읽기/쓰기 권한
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // 권한 회수
 $auth->role()->delete('reader');
 
 // === 인증 스위치 ===
@@ -362,7 +362,7 @@ $status = $etcd->maintenance()->status();
 
 // 알람 관리
 $alarms = $etcd->maintenance()->alarm();                    // 알람 조회
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // NOSPACE 알람 해제
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // NOSPACE 알람 해제
 
 // 조각 모음 (저장 공간 회수)
 $etcd->maintenance()->defragment();
@@ -613,11 +613,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # 패키지 정의: PSR-4 오토로드 + Laravel / Hyperf / Yii2 / Yii3 자동 검색
-├── phpunit.xml.dist                 # PHPUnit 설정 (unit / integration 두 스위트)
+├── phpunit.xml.dist                 # PHPUnit 설정 (unit 스위트)
 ├── protos/                          # etcd v3.5 업스트림 proto + 생성 스크립트 + 생성 산출물 (gRPC용)
 ├── .github/workflows/ci.yml         # 병합 전 게이트: 단위 테스트 매트릭스 / 문법 기준선 / 통합 / i18n 문서
 ├── config/etcd.php                  # 기본 설정, 각 프레임워크 게시용 (ETCD_* 환경 변수 읽기)
-├── .github/workflows/release.yml    # 태그 푸시 시 자동 릴리스
+├── .github/workflows/release.yml    # main 푸시 시 자동 태그·릴리스
 ├── scripts/i18n/                    #   문서 도구: 카탈로그, 다이어그램 빌더, 번역 검사
 ├── docs/                            # 문서와 설계도
 │   ├── design-cn.md                 #   설계 문서
@@ -654,11 +654,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin (params + di)
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin (params + di)
 └── tests/
     ├── Unit/                        # 단위 테스트 (클라이언트 / 전송 / 어댑터 / 메시지 클래스별)
-    ├── Integration/                 # 통합 테스트 (실제 etcd 연동)
+    ├── transport_test.php           # 통합 테스트 (실제 etcd 연동)
     └── Support/                     # FakeTransport, PSR HTTP 스텁
 ```
 

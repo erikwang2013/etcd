@@ -7,7 +7,7 @@
 ## 设计目标
 
 - **双模传输**：HTTP JSON 网关（全功能、零扩展依赖）与 gRPC 原生协议（一元 RPC 已实现，流式待补；需 ext-grpc）
-- **全功能覆盖**：KV 存储、Watch 监听、Lease 租约、Auth 认证授权、Cluster 集群管理、Maintenance 运维操作
+- **全功能覆盖**：KV 存储、Watch 监听、Lease 租约、Auth 认证授权、Cluster 集群管理、Maintenance 运维操作、Election 选举、Lock 分布式锁
 - **框架无关核心**：不绑定任何框架；HTTP 通道按 ext-curl → PHP 流封装 → PSR-18 自动降级，PSR 接口本身是可选的
 - **框架适配层**：为每个目标框架提供符合其插件规范的适配器（ServiceProvider / Facade / ConfigProvider 等）
 - **PHP 8.0+**：利用严格类型、构造器属性提升、联合类型等现代 PHP 特性
@@ -22,6 +22,7 @@
 │  .kv → KvClient      .watch → WatchClient            │
 │  .lease → LeaseClient  .auth → AuthClient            │
 │  .cluster → ClusterClient  .maintenance → MaintClient │
+│  .election → ElectionClient  .lock → LockClient      │
 └──────────────────────┬───────────────────────────────┘
                        │
               ┌────────┴────────┐
@@ -37,7 +38,7 @@
 
 | 层 | 职责 | 关键类 |
 |---|------|-------|
-| **门面层** | 统一入口，组合 6 个子系统 | `EtcdClient` |
+| **门面层** | 统一入口，组合 8 个子系统 | `EtcdClient` |
 | **子系统层** | 各 API 领域的业务逻辑、编解码 | `KvClient`, `WatchClient`, `LeaseClient` 等 |
 | **传输层** | 网络通信，gRPC/HTTP 抽象 | `TransportInterface`, `HttpTransport`, `GrpcTransport` |
 | **支撑层** | 线格式解码（base64 / int64 字符串 / 零值省略） | `Support/KeyValue.php` |
@@ -211,7 +212,7 @@ interface TransportInterface {
 
 - **消息层：** 从 etcd v3.5 上游 `rpc.proto` / `kv.proto` / `auth.proto` 用 `protoc --php_out` 生成（`protos/` 内存放上游 proto 与生成脚本，产物在 `protos/generated/`），请求体按类型化消息组装，字段名与类型由 proto 保证。
 - **通道管理：** `GrpcStub`（`Grpc\BaseStub` 子类）单独成文件——父类在文件加载时解析，缺 ext-grpc 的环境下不能连累 `GrpcTransport` 本身的加载。
-- **已实现：** 一元 `send()` / `sendRaw()`。
+- **已实现：** 一元 `send()`；`sendRaw()` 仅 HTTP 传输提供（gRPC 按名字拒绝并提示改用 HTTP）。
 - **未实现：** watch、snapshot 等流式调用，以及 `/v3/election/*`（属另一个 proto `v3electionpb`）。这些路径**按名字拒绝**并说明原因，不静默失败。
 - **验证边界（重要）：** 开发环境没有 `ext-grpc`，也没装 `grpc_php_plugin`，所以信道打开、凭据 metadata、`_simpleRequest`、超时与状态码映射都是照插件的输出模式手写、**未经真实往返验证**。消息生成、字段校验与请求组装有测试覆盖。
 
@@ -305,10 +306,10 @@ RuntimeException
 
 | 包 | 类型 | 用途 |
 |----|------|------|
-| `psr/http-client` | required | HttpTransport 的 HTTP 客户端接口 |
-| `psr/http-factory` | required | HttpTransport 的 Request/Stream 工厂接口 |
+| `psr/http-client` | suggested（仅 require-dev 测试） | HttpTransport 可选的 PSR-18 HTTP 客户端接口 |
+| `psr/http-factory` | suggested（仅 require-dev 测试） | HttpTransport 可选的 PSR-17 工厂接口 |
 | `grpc/grpc` | suggested | gRPC 原生传输（PHP composer 包） |
-| `google/protobuf` | suggested | protobuf 运行时（gRPC 传输需要） |
+| `google/protobuf` | suggested（require-dev） | protobuf 运行时（gRPC 传输需要） |
 | `ext-grpc` | suggested | gRPC C 扩展（更高性能） |
 
 ## 目录结构

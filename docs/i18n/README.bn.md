@@ -283,9 +283,9 @@ $auth->role()->get('reader');                        // রোলের পা�
 $auth->role()->list();                               // সব রোলের তালিকা
 
 // পারমিশন দেওয়া (permType: 0=READ, 1=WRITE, 2=READWRITE)
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // /data/ prefix-এ রিড পারমিশন
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // রিড-রাইট পারমিশন
-$auth->role()->revokePermission('reader', '/data/', "\0");     // পারমিশন প্রত্যাহার
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // /data/ prefix-এ রিড পারমিশন
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // রিড-রাইট পারমিশন
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // পারমিশন প্রত্যাহার
 $auth->role()->delete('reader');
 
 // === অথ চালু/বন্ধ ===
@@ -362,7 +362,7 @@ $status = $etcd->maintenance()->status();
 
 // অ্যালার্ম ম্যানেজমেন্ট
 $alarms = $etcd->maintenance()->alarm();                    // অ্যালার্ম দেখা
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // NOSPACE অ্যালার্ম পরিষ্কার
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // NOSPACE অ্যালার্ম পরিষ্কার
 
 // ডিফ্র্যাগমেন্ট (স্টোরেজ খালি করে)
 $etcd->maintenance()->defragment();
@@ -613,11 +613,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # প্যাকেজ ডেফিনিশন: PSR-4 অটোলোড + Laravel / Hyperf / Yii2 / Yii3 অটো-ডিসকভারি
-├── phpunit.xml.dist                 # PHPUnit কনফিগ (unit / integration দুটি স্যুট)
+├── phpunit.xml.dist                 # PHPUnit কনফিগ (unit স্যুট)
 ├── protos/                          # etcd v3.5 আপস্ট্রিম proto + জেনারেশন স্ক্রিপ্ট + জেনারেট করা আউটপুট (gRPC-এর জন্য)
 ├── .github/workflows/ci.yml         # মার্জের আগে গেট: ইউনিট ম্যাট্রিক্স / সিনট্যাক্স বেসলাইন / ইন্টিগ্রেশন / i18n ডক্স
 ├── config/etcd.php                  # ডিফল্ট কনফিগ, ফ্রেমওয়ার্কে পাবলিশের জন্য (ETCD_* এনভায়রনমেন্ট ভেরিয়েবল পড়ে)
-├── .github/workflows/release.yml    # tag দিলে স্বয়ংক্রিয় পাবলিশ
+├── .github/workflows/release.yml    # main-এ push করলে স্বয়ংক্রিয় tag ও পাবলিশ
 ├── scripts/i18n/                    #   ডক্স টুলিং: ক্যাটালগ, ডায়াগ্রাম বিল্ডার, অনুবাদ যাচাই
 ├── docs/                            # ডকুমেন্টেশন ও ডিজাইন ডায়াগ্রাম
 │   ├── design-cn.md                 #   ডিজাইন ডকুমেন্ট
@@ -654,11 +654,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin (params + di)
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin (params + di)
 └── tests/
     ├── Unit/                        # ইউনিট টেস্ট (প্রতিটি ক্লায়েন্ট / ট্রান্সপোর্ট / অ্যাডাপ্টার / মেসেজ ক্লাস)
-    ├── Integration/                 # ইন্টিগ্রেশন টেস্ট (আসল etcd-র সাথে)
+    ├── transport_test.php           # ইন্টিগ্রেশন টেস্ট (আসল etcd-র সাথে)
     └── Support/                     # FakeTransport, PSR HTTP স্টাব
 ```
 

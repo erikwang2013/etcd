@@ -283,9 +283,9 @@ $auth->role()->get('reader');                        // Berechtigungen der Rolle
 $auth->role()->list();                               // alle Rollen auflisten
 
 // Berechtigung vergeben (permType: 0=READ, 1=WRITE, 2=READWRITE)
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // Leserecht auf das Präfix /data/
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // Lese- und Schreibrecht
-$auth->role()->revokePermission('reader', '/data/', "\0");     // Berechtigung entziehen
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // Leserecht auf das Präfix /data/
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // Lese- und Schreibrecht
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // Berechtigung entziehen
 $auth->role()->delete('reader');
 
 // === Auth-Schalter ===
@@ -362,7 +362,7 @@ $status = $etcd->maintenance()->status();
 
 // Alarm-Verwaltung
 $alarms = $etcd->maintenance()->alarm();                    // Alarme ansehen
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // NOSPACE-Alarm löschen
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // NOSPACE-Alarm löschen
 
 // defragmentieren (Speicher freigeben)
 $etcd->maintenance()->defragment();
@@ -613,11 +613,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # Paketdefinition: PSR-4-Autoload + Laravel- / Hyperf-Discovery
-├── phpunit.xml.dist                 # PHPUnit-Konfiguration (Suites unit / integration)
+├── phpunit.xml.dist                 # PHPUnit-Konfiguration (Suite unit)
 ├── protos/                          # etcd v3.5 Upstream-Proto + Generierungsskript + generierte Artefakte (für gRPC)
 ├── .github/workflows/ci.yml         # Gate vor dem Merge: Unit-Matrix / Syntax-Untergrenze / Integration / i18n-Doku
 ├── config/etcd.php                  # Standardkonfiguration zum Veröffentlichen (liest ETCD_*-Umgebungsvariablen)
-├── .github/workflows/release.yml    # automatische Veröffentlichung beim Tag
+├── .github/workflows/release.yml    # automatisches Tag-Release beim Push auf main
 ├── scripts/i18n/                    #   Doku-Werkzeuge: Kataloge, Diagramm-Build, Übersetzungsprüfung
 ├── docs/                            # Dokumentation und Diagramme
 │   ├── design-cn.md                 # Designdokument
@@ -654,11 +654,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin (params + di)
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin (params + di)
 └── tests/
     ├── Unit/                        # Unit-Tests (je Client / Transport / Adapter / Nachrichtenklasse)
-    ├── Integration/                 # Integrationstests (gegen echtes etcd)
+    ├── transport_test.php           # Integrationstests (gegen echtes etcd)
     └── Support/                     # FakeTransport, PSR-HTTP-Stubs
 ```
 

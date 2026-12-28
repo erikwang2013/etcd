@@ -283,9 +283,9 @@ $auth->role()->get('reader');                        // रोल की अन�
 $auth->role()->list();                               // सभी रोल की सूची
 
 // अनुमति दें (permType: 0=READ, 1=WRITE, 2=READWRITE)
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // /data/ prefix पर पढ़ने की अनुमति
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // पढ़ने-लिखने की अनुमति
-$auth->role()->revokePermission('reader', '/data/', "\0");     // अनुमति वापस लें
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // /data/ prefix पर पढ़ने की अनुमति
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // पढ़ने-लिखने की अनुमति
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // अनुमति वापस लें
 $auth->role()->delete('reader');
 
 // === auth स्विच ===
@@ -362,7 +362,7 @@ $status = $etcd->maintenance()->status();
 
 // अलार्म प्रबंधन
 $alarms = $etcd->maintenance()->alarm();                    // अलार्म देखें
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // NOSPACE अलार्म हटाएँ
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // NOSPACE अलार्म हटाएँ
 
 // डीफ़्रैग (स्टोरेज वापस पाएँ)
 $etcd->maintenance()->defragment();
@@ -613,11 +613,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # पैकेज परिभाषा: PSR-4 ऑटोलोड + Laravel / Hyperf / Yii2 / Yii3 ऑटो-डिस्कवरी
-├── phpunit.xml.dist                 # PHPUnit कॉन्फ़िग (unit / integration दो सूट)
+├── phpunit.xml.dist                 # PHPUnit कॉन्फ़िग (unit सूट)
 ├── protos/                          # etcd v3.5 अपस्ट्रीम proto + जनरेशन स्क्रिप्ट + जनरेट किया आउटपुट (gRPC के लिए)
 ├── .github/workflows/ci.yml         # मर्ज से पहले गेट: यूनिट मैट्रिक्स / सिंटैक्स बेसलाइन / इंटीग्रेशन / i18n डॉक्स
 ├── config/etcd.php                  # डिफ़ॉल्ट कॉन्फ़िग, फ़्रेमवर्क पब्लिश करने के लिए (ETCD_* env पढ़ता है)
-├── .github/workflows/release.yml    # tag लगाने पर अपने-आप रिलीज़
+├── .github/workflows/release.yml    # main पर push करने पर अपने-आप tag और रिलीज़
 ├── scripts/i18n/                    #   डॉक्स टूलिंग: कैटलॉग, डायग्राम बिल्डर, अनुवाद जाँच
 ├── docs/                            # डॉक्स और डिज़ाइन आरेख
 │   ├── design-cn.md                 #   डिज़ाइन डॉक्यूमेंट
@@ -654,11 +654,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin (params + di)
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin (params + di)
 └── tests/
     ├── Unit/                        # यूनिट टेस्ट (हर क्लाइंट / ट्रांसपोर्ट / अडैप्टर / मैसेज क्लास)
-    ├── Integration/                 # इंटीग्रेशन टेस्ट (असली etcd से)
+    ├── transport_test.php           # इंटीग्रेशन टेस्ट (असली etcd से)
     └── Support/                     # FakeTransport, PSR HTTP स्टब्स
 ```
 

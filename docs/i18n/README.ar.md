@@ -283,9 +283,9 @@ $auth->role()->get('reader');                        // عرض صلاحيات ا
 $auth->role()->list();                               // سرد كل الأدوار
 
 // منح صلاحية (permType: 0=READ, 1=WRITE, 2=READWRITE)
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // صلاحية قراءة على البادئة /data/
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // صلاحية قراءة وكتابة
-$auth->role()->revokePermission('reader', '/data/', "\0");     // إلغاء الصلاحية
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // صلاحية قراءة على البادئة /data/
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // صلاحية قراءة وكتابة
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // إلغاء الصلاحية
 $auth->role()->delete('reader');
 
 // === مفتاح المصادقة ===
@@ -362,7 +362,7 @@ $status = $etcd->maintenance()->status();
 
 // إدارة الإنذارات
 $alarms = $etcd->maintenance()->alarm();                    // عرض الإنذارات
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // مسح إنذار NOSPACE
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // مسح إنذار NOSPACE
 
 // إعادة تنظيم (استعادة المساحة)
 $etcd->maintenance()->defragment();
@@ -613,11 +613,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # تعريف الحزمة: تحميل تلقائي PSR-4 + اكتشاف تلقائي لـ Laravel / Hyperf / Yii2 / Yii3
-├── phpunit.xml.dist                 # إعداد PHPUnit (مجموعتا unit / integration)
+├── phpunit.xml.dist                 # إعداد PHPUnit (مجموعة unit)
 ├── protos/                          # proto المصدر من etcd v3.5 + سكربت التوليد + المخرجات المُولَّدة (لـgRPC)
 ├── .github/workflows/ci.yml         # بوابة قبل الدمج: مصفوفة unit / حدّ الصياغة / التكامل / توثيق i18n
 ├── config/etcd.php                  # الإعداد الافتراضي، يُنشر لكل إطار (يقرأ متغيرات ETCD_*)
-├── .github/workflows/release.yml    # نشر تلقائي عند إنشاء tag
+├── .github/workflows/release.yml    # وسم ونشر تلقائي عند الدفع إلى main
 ├── scripts/i18n/                    #   أدوات التوثيق: الكتالوجات، بناء المخططات، فحص الترجمات
 ├── docs/                            # التوثيق والمخططات
 │   ├── design-cn.md                 #   مستند التصميم
@@ -654,11 +654,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin (params + di)
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin (params + di)
 └── tests/
     ├── Unit/                        # اختبارات وحدة (لكل عميل / نقل / محوّل / صنف رسالة)
-    ├── Integration/                 # اختبارات تكامل (مع etcd حقيقي)
+    ├── transport_test.php           # اختبارات تكامل (مع etcd حقيقي)
     └── Support/                     # FakeTransport وبدائل PSR HTTP
 ```
 

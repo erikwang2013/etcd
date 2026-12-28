@@ -283,9 +283,9 @@ $auth->role()->get('reader');                        // ロールの権限を確
 $auth->role()->list();                               // 全ロールを一覧
 
 // 権限を付与（permType: 0=READ, 1=WRITE, 2=READWRITE）
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // /data/ プレフィックスの読み取り権限
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // 読み書き権限
-$auth->role()->revokePermission('reader', '/data/', "\0");     // 権限を剥奪
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // /data/ プレフィックスの読み取り権限
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // 読み書き権限
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // 権限を剥奪
 $auth->role()->delete('reader');
 
 // === 認証の有効/無効 ===
@@ -362,7 +362,7 @@ $status = $etcd->maintenance()->status();
 
 // アラーム管理
 $alarms = $etcd->maintenance()->alarm();                    // アラームを確認
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // NOSPACE アラームを解除
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // NOSPACE アラームを解除
 
 // デフラグ（領域を回収）
 $etcd->maintenance()->defragment();
@@ -613,11 +613,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # パッケージ定義：PSR-4 自動読込 + Laravel / Hyperf / Yii2 / Yii3 自動検出
-├── phpunit.xml.dist                 # PHPUnit 設定（unit / integration の 2 スイート）
+├── phpunit.xml.dist                 # PHPUnit 設定（unit スイート）
 ├── protos/                          # etcd v3.5 上流 proto + 生成スクリプト + 生成物（gRPC 用）
 ├── .github/workflows/ci.yml         # マージ前ゲート：ユニット行列 / 構文ベースライン / 統合 / i18n ドキュメント
 ├── config/etcd.php                  # 既定設定。各フレームワークへ publish（ETCD_* 環境変数を読む）
-├── .github/workflows/release.yml    # タグ付けで自動リリース
+├── .github/workflows/release.yml    # main へ push で自動タグ・リリース
 ├── scripts/i18n/                    #   ドキュメント用ツール: カタログ、図の生成、翻訳チェック
 ├── docs/                            # ドキュメントと設計図
 │   ├── design-cn.md                 #   設計ドキュメント
@@ -654,11 +654,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin (params + di)
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin (params + di)
 └── tests/
     ├── Unit/                        # 単体テスト（クライアント / 転送 / アダプタ / メッセージクラス別）
-    ├── Integration/                 # 結合テスト（実 etcd に接続）
+    ├── transport_test.php           # 結合テスト（実 etcd に接続）
     └── Support/                     # FakeTransport、PSR HTTP スタブ
 ```
 

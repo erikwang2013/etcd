@@ -283,9 +283,9 @@ $auth->role()->get('reader');                        // lihat izin peran
 $auth->role()->list();                               // daftar semua peran
 
 // berikan izin (permType: 0=READ, 1=WRITE, 2=READWRITE)
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // izin baca untuk prefix /data/
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // izin baca-tulis
-$auth->role()->revokePermission('reader', '/data/', "\0");     // cabut izin
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // izin baca untuk prefix /data/
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // izin baca-tulis
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // cabut izin
 $auth->role()->delete('reader');
 
 // === saklar autentikasi ===
@@ -362,7 +362,7 @@ $status = $etcd->maintenance()->status();
 
 // manajemen alarm
 $alarms = $etcd->maintenance()->alarm();                    // lihat alarm
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // bersihkan alarm NOSPACE
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // bersihkan alarm NOSPACE
 
 // defragmentasi (ambil kembali ruang penyimpanan)
 $etcd->maintenance()->defragment();
@@ -613,11 +613,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # definisi paket: autoload PSR-4 + auto-discovery Laravel / Hyperf / Yii2 / Yii3
-├── phpunit.xml.dist                 # konfigurasi PHPUnit (dua suite: unit / integration)
+├── phpunit.xml.dist                 # konfigurasi PHPUnit (suite unit)
 ├── protos/                          # proto upstream etcd v3.5 + skrip generate + keluaran hasil generate (untuk gRPC)
 ├── .github/workflows/ci.yml         # gate sebelum merge: matriks unit test / batas sintaks / integrasi / dokumen i18n
 ├── config/etcd.php                  # konfigurasi default untuk dipublikasikan tiap framework (membaca variabel environment ETCD_*)
-├── .github/workflows/release.yml    # rilis otomatis saat tag dibuat
+├── .github/workflows/release.yml    # tag & rilis otomatis saat push ke main
 ├── scripts/i18n/                    #   perkakas doks: katalog, pembuat diagram, pemeriksaan terjemahan
 ├── docs/                            # dokumentasi dan diagram desain
 │   ├── design-cn.md                 #   dokumen desain
@@ -654,11 +654,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin (params + di)
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin (params + di)
 └── tests/
     ├── Unit/                        # unit test (per klien / transport / adapter / kelas pesan)
-    ├── Integration/                 # integration test (terhadap etcd sungguhan)
+    ├── transport_test.php           # integration test (terhadap etcd sungguhan)
     └── Support/                     # FakeTransport, stub PSR HTTP
 ```
 

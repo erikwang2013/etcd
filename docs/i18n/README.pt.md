@@ -283,9 +283,9 @@ $auth->role()->get('reader');                        // inspeciona as permissõe
 $auth->role()->list();                               // lista os papéis
 
 // concede uma permissão (permType: 0=READ, 1=WRITE, 2=READWRITE)
-$auth->role()->grantPermission('reader', 0, '/data/', "\0");   // leitura do prefixo /data/
-$auth->role()->grantPermission('writer', 2, '/data/', "\0");   // leitura e escrita
-$auth->role()->revokePermission('reader', '/data/', "\0");     // revoga
+$auth->role()->grantPermission('reader', 0, '/data/', '/data0');   // leitura do prefixo /data/
+$auth->role()->grantPermission('writer', 2, '/data/', '/data0');   // leitura e escrita
+$auth->role()->revokePermission('reader', '/data/', '/data0');     // revoga
 $auth->role()->delete('reader');
 
 // === chave de autenticação ===
@@ -362,7 +362,7 @@ $status = $etcd->maintenance()->status();
 
 // alarmes
 $alarms = $etcd->maintenance()->alarm();                    // inspeciona os alarmes
-$etcd->maintenance()->alarm(action: 2, alarm: 1);           // limpa o alarme NOSPACE
+$etcd->maintenance()->alarm(action: 2, alarm: 1, memberID: $alarms['alarms'][0]['memberID']);           // limpa o alarme NOSPACE
 
 // desfragmenta (recupera espaço)
 $etcd->maintenance()->defragment();
@@ -613,11 +613,11 @@ try {
 ```
 erikwang2013/etcd/
 ├── composer.json                    # definição do pacote: autoload PSR-4 + descoberta Laravel / Hyperf / Yii2 / Yii3
-├── phpunit.xml.dist                 # config do PHPUnit (suítes unit / integration)
+├── phpunit.xml.dist                 # config do PHPUnit (suíte unit)
 ├── protos/                          # proto upstream do etcd v3.5 + script de geração + saída gerada (para gRPC)
 ├── .github/workflows/ci.yml         # portão antes do merge: matriz unit / base de sintaxe / integração / docs i18n
 ├── config/etcd.php                  # config padrão publicada em cada framework (lê as variáveis ETCD_*)
-├── .github/workflows/release.yml    # publicação automática ao criar a tag
+├── .github/workflows/release.yml    # tag e publicação automáticos ao fazer push para main
 ├── scripts/i18n/                    #   ferramentas de docs: catálogos, gerador de diagramas, verificação
 ├── docs/                            # documentação e diagramas
 │   ├── design-cn.md                 #   documento de design
@@ -654,11 +654,10 @@ erikwang2013/etcd/
 │       ├── Hyperf/                  #   ConfigProvider
 │       ├── ThinkPHP/                #   Service + Facade
 │       ├── Yii/                     #   Component + Bootstrap
-│       ├── Yii3/                    #   config-plugin (params + di)
-│       └── Webman/                  #   Plugin
+│       └── Yii3/                    #   config-plugin (params + di)
 └── tests/
     ├── Unit/                        # testes unitários (por cliente / transporte / adaptador / classe de mensagem)
-    ├── Integration/                 # testes de integração (contra um etcd real)
+    ├── transport_test.php           # testes de integração (contra um etcd real)
     └── Support/                     # FakeTransport, stubs HTTP PSR
 ```
 
