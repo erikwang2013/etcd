@@ -108,8 +108,12 @@ class LeaseClient
         ]);
         $decodedKeys = [];
         foreach ($response['keys'] ?? [] as $k) {
-            $d = base64_decode($k, true);
-            $decodedKeys[] = $d !== false ? $d : $k;
+            if (!is_scalar($k)) {
+                continue;
+            }
+            $raw = (string) $k;
+            $d = base64_decode($raw, true);
+            $decodedKeys[] = $d !== false ? $d : $raw;
         }
         return [
             'header'     => $response['header'] ?? [],

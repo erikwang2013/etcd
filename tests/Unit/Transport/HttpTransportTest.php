@@ -350,4 +350,49 @@ class HttpTransportTest extends TestCase
         }
         self::assertSame(HttpTransport::DRIVER_STREAM, $this->transport(['driver' => 'stream'])->driver());
     }
+
+    public function testConstructRejectsAnUnknownScheme(): void
+    {
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage("Unsupported etcd URL scheme 'file'");
+        new HttpTransport(['127.0.0.1:2379'], ['scheme' => 'file']);
+    }
+
+    public function testConstructAcceptsSchemeInAnyCase(): void
+    {
+        $transport = $this->transport(['scheme' => 'HTTPS', 'auth' => ['user' => 'u', 'password' => 'p']]);
+
+        self::assertInstanceOf(HttpTransport::class, $transport);
+    }
+
+    public function testConstructRejectsEndpointWithControlCharacters(): void
+    {
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('Invalid etcd endpoint');
+        new HttpTransport(["127.0.0.1:2379\r\nX-Injected: 1"]);
+    }
+
+    public function testSendWrapsAnUnencodableBodyInEtcdException(): void
+    {
+        $transport = $this->transport();
+
+        $this->expectException(EtcdException::class);
+        $this->expectExceptionMessage('Unable to encode etcd request as JSON');
+        $transport->send('/v3/kv/put', ['key' => 'x', 'value' => "\xFF"]);
+    }
+
+    public function testAuthenticateReportsNonStringErrorWithoutAWarning(): void
+    {
+        $mocks = new PsrHttpMocks();
+        $mocks->queue(401, '{"message":["denied"]}');
+        $transport = $this->transport(['scheme' => 'https', 'auth' => ['user' => 'u', 'password' => 'p']]);
+        $transport->setHttpClient($mocks->client(), $mocks->requestFactory(), $mocks->streamFactory());
+
+        try {
+            $transport->send('/v3/kv/range', ['key' => 'x']);
+            self::fail('expected AuthException');
+        } catch (AuthException $e) {
+            self::assertStringContainsString('["denied"]', $e->getMessage());
+        }
+    }
 }

@@ -198,6 +198,22 @@ class GrpcTransportTest extends TestCase
         $transport->getChannel('127.0.0.1:2379');
     }
 
+    #[Test]
+    public function anUnknownSchemeIsRejected(): void
+    {
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage("Unsupported etcd URL scheme 'file'");
+        new GrpcTransport(['127.0.0.1:2379'], ['scheme' => 'file']);
+    }
+
+    #[Test]
+    public function anEndpointContainingWhitespaceIsRejected(): void
+    {
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('Invalid etcd endpoint');
+        new GrpcTransport(['127.0.0.1:2379 x']);
+    }
+
     /**
      * The mapping this cannot run against a server is the one that decides what a
      * caller catches, so it is checked directly. Codes and their names:

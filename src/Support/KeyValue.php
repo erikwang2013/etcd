@@ -29,13 +29,15 @@ final class KeyValue
      */
     public static function decode(array $kv): array
     {
-        $key = (string) ($kv['key'] ?? '');
+        $rawKey = $kv['key'] ?? '';
+        $key = is_scalar($rawKey) ? (string) $rawKey : '';
         $decodedKey = base64_decode($key, true);
 
         $value = null;
         if (array_key_exists('value', $kv) && $kv['value'] !== null) {
-            $decodedValue = base64_decode((string) $kv['value'], true);
-            $value = $decodedValue !== false ? $decodedValue : (string) $kv['value'];
+            $rawValue = is_scalar($kv['value']) ? (string) $kv['value'] : '';
+            $decodedValue = base64_decode($rawValue, true);
+            $value = $decodedValue !== false ? $decodedValue : $rawValue;
         }
 
         return [
