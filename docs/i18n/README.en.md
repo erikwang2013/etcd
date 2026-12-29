@@ -29,7 +29,7 @@ A PHP etcd v3 client — dual-mode transport (full-featured HTTP / gRPC unary RP
 
 ## Requirements
 
-- PHP >= 8.0
+- PHP >= 8.0 (tested on PHP 8.5/8.6)
 - etcd v3.x server
 - Any one HTTP path: ext-curl, PHP's stream wrapper (allow_url_fopen), or a PSR-18 client of your own — picked automatically, with a clear error when none is available
 
@@ -495,10 +495,12 @@ return [
 
 Usage:
 
+Verified on ThinkPHP 8.1: `php think service:discover` exits cleanly, and the container resolves `'etcd'` and `EtcdClient::class` to the same client instance.
+
 ```php
 // facade
-use think\facade\Etcd;
-Etcd::kv()->put('/key', 'value');
+use Erikwang2013\Etcd\Adapter\ThinkPHP\Facade;
+Facade::kv()->put('/key', 'value');
 
 // container
 app('etcd')->kv()->get('/key');
@@ -665,11 +667,13 @@ erikwang2013/etcd/
 
 ```bash
 composer install
-vendor/bin/phpunit --no-coverage tests/Unit     # unit tests (in-memory stubs)
+vendor/bin/phpunit --no-coverage tests/Unit     # unit tests (in-memory stubs, 277 tests / 1141 assertions)
 
 # integration: the suite brings its own fake gateway that mirrors the real one (chunked framing + {"result":…} envelope + int64 as strings)
 php -d zend.assertions=1 -d assert.exception=1 tests/transport_test.php
 ```
+
+The suite currently has 277 unit tests / 1141 assertions and 41 integration cases; all pass on PHP 8.5.6 and 8.6.1 (8.6 shows only one deprecation notice from `google/protobuf` itself).
 
 **Verifying against a real cluster (recommended):** give the same suite a live etcd address — it runs the same cases and asserts that the fake gateway and the real one agree (framing, envelope, int64 encoding):
 
@@ -695,7 +699,7 @@ python3 scripts/i18n/build_diagrams.py --check --all   # diagrams in 13 language
 python3 scripts/i18n/sync_zh_readme.py --check  # zh copy in sync with the root README
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the above: unit tests on PHP 8.2/8.3, a syntax floor on PHP 8.0/8.1, the integration suite (including the differential run against a real etcd in a service container), and those three documentation checks.
+CI (`.github/workflows/ci.yml`) runs all of the above: unit tests on PHP 8.2–8.6, a syntax floor on PHP 8.0/8.1, the integration suite (including the differential run against a real etcd in a service container), and those three documentation checks.
 
 ## Architecture and design diagrams
 

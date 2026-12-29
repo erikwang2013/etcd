@@ -29,7 +29,7 @@ PHP etcd v3 クライアント —— デュアルモード転送（HTTP は全�
 
 ## 要件
 
-- PHP >= 8.0
+- PHP >= 8.0（PHP 8.5/8.6 で検証済み）
 - etcd v3.x サーバ
 - HTTP 経路はいずれか 1 つで十分です: ext-curl、PHP のストリームラッパー（allow_url_fopen）、自前の PSR-18 クライアント — 自動選択され、どれも使えない場合は明確なエラーを返します
 
@@ -495,10 +495,12 @@ return [
 
 使い方：
 
+ThinkPHP 8.1 で検証済み：`php think service:discover` が正常終了し、コンテナは `'etcd'` と `EtcdClient::class` を同じクライアントインスタンスに解決します。
+
 ```php
 // Facade 経由
-use think\facade\Etcd;
-Etcd::kv()->put('/key', 'value');
+use Erikwang2013\Etcd\Adapter\ThinkPHP\Facade;
+Facade::kv()->put('/key', 'value');
 
 // コンテナ経由
 app('etcd')->kv()->get('/key');
@@ -665,11 +667,13 @@ erikwang2013/etcd/
 
 ```bash
 composer install
-vendor/bin/phpunit --no-coverage tests/Unit     # 単体テスト（インメモリのスタブ）
+vendor/bin/phpunit --no-coverage tests/Unit     # 単体テスト（インメモリのスタブ、277 テスト / 1141 アサーション）
 
 # 統合：スイートは実物を模した偽ゲートウェイを同梱しています（chunked フレーミング + {"result":…} エンベロープ + int64 は文字列）
 php -d zend.assertions=1 -d assert.exception=1 tests/transport_test.php
 ```
+
+現在のスイートは単体テスト 277 件 / アサーション 1141 件、統合 41 ケースで、PHP 8.5.6 と 8.6.1 の両方ですべて通過します（8.6 では `google/protobuf` 自身の非推奨通知が 1 件出るのみ）。
 
 **実クラスタでの検証（推奨）：** 同じスイートに実 etcd のアドレスを渡すと、同じケースを実行し、偽ゲートウェイと実物が一致するか（フレーミング、エンベロープ、int64 エンコード）を検証します：
 
@@ -695,7 +699,7 @@ python3 scripts/i18n/build_diagrams.py --check --all   # 13 言語の図：す�
 python3 scripts/i18n/sync_zh_readme.py --check  # zh コピーはルート README と同期
 ```
 
-CI（`.github/workflows/ci.yml`）が上記すべてを実行します：PHP 8.2/8.3 の単体テスト、PHP 8.0/8.1 の構文フロア、統合（サービスコンテナ内の実 etcd に対する差分を含む）、そして 3 つのドキュメント検証。
+CI（`.github/workflows/ci.yml`）が上記すべてを実行します：PHP 8.2–8.6 の単体テスト、PHP 8.0/8.1 の構文フロア、統合（サービスコンテナ内の実 etcd に対する差分を含む）、そして 3 つのドキュメント検証。
 
 ## アーキテクチャと設計図
 

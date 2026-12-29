@@ -18,8 +18,10 @@ jobs:
       fail-fast: false
       matrix:
         # phpunit/phpunit ^11 requires PHP >= 8.2, so the suite cannot run on
-        # the 8.0/8.1 floor; the floor job below covers those.
-        php: ['8.2', '8.3']
+        # the 8.0/8.1 floor; the floor job below covers those. 8.5/8.6 run the
+        # same suite so new PHP deprecations surface here rather than in user
+        # installs.
+        php: ['8.2', '8.3', '8.4', '8.5', '8.6']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -60,7 +62,8 @@ jobs:
 
       # composer.json declares php >=8.0 but the dev toolchain cannot install
       # there, so lint every shipped file with the floor's own parser: this is
-      # what catches 8.1-only syntax creeping into src/.
+      # what catches 8.1-only syntax creeping into src/. The matrix's newest
+      # entries (8.5, 8.6) cover the upper end of the same range.
       - name: Lint src/
         run: find src -name '*.php' -print0 | xargs -0 -n1 php -l
 

@@ -29,7 +29,7 @@ PHP etcd v3 Client — dualer Transport (HTTP mit vollem Funktionsumfang / gRPC 
 
 ## Voraussetzungen
 
-- PHP >= 8.0
+- PHP >= 8.0 (auf PHP 8.5/8.6 getestet)
 - etcd v3.x-Server
 - Einer der HTTP-Pfade genügt: ext-curl, PHPs Stream-Wrapper (allow_url_fopen) oder ein eigener PSR-18-Client — automatisch gewählt, mit klarer Meldung, wenn keiner verfügbar ist
 
@@ -495,10 +495,12 @@ return [
 
 Verwendung:
 
+Auf ThinkPHP 8.1 geprüft: `php think service:discover` läuft fehlerfrei durch, und der Container löst `'etcd'` und `EtcdClient::class` auf dieselbe Client-Instanz auf.
+
 ```php
 // per Facade
-use think\facade\Etcd;
-Etcd::kv()->put('/key', 'value');
+use Erikwang2013\Etcd\Adapter\ThinkPHP\Facade;
+Facade::kv()->put('/key', 'value');
 
 // per Container
 app('etcd')->kv()->get('/key');
@@ -665,11 +667,13 @@ erikwang2013/etcd/
 
 ```bash
 composer install
-vendor/bin/phpunit --no-coverage tests/Unit     # Unit-Tests (In-Memory-Stubs)
+vendor/bin/phpunit --no-coverage tests/Unit     # Unit-Tests (In-Memory-Stubs, 277 Tests / 1141 Assertions)
 
 # Integration: der Satz bringt ein eigenes Fake-Gateway mit, das dem echten entspricht (Chunked-Framing + {"result":…}-Hülle + int64 als Strings)
 php -d zend.assertions=1 -d assert.exception=1 tests/transport_test.php
 ```
+
+Derzeit umfasst die Suite 277 Unit-Tests / 1141 Assertions und 41 Integrationsfälle; alle bestehen auf PHP 8.5.6 und 8.6.1 (8.6 meldet nur eine Deprecation-Warnung von `google/protobuf` selbst).
 
 **Verifikation gegen einen echten Cluster (empfohlen):** geben Sie demselben Satz eine echte etcd-Adresse — er führt dieselben Fälle aus und prüft, dass Fake-Gateway und echtes Gateway übereinstimmen (Framing, Hülle, int64-Kodierung):
 
@@ -695,7 +699,7 @@ python3 scripts/i18n/build_diagrams.py --check --all   # Diagramme in 13 Sprache
 python3 scripts/i18n/sync_zh_readme.py --check  # zh-Kopie synchron zum Root-README
 ```
 
-CI (`.github/workflows/ci.yml`) führt all das aus: Unit-Tests auf PHP 8.2/8.3, eine Syntax-Untergrenze auf PHP 8.0/8.1, den Integrationstest (inklusive differenziellem Lauf gegen echtes etcd im Service-Container) und die drei Doku-Prüfungen.
+CI (`.github/workflows/ci.yml`) führt all das aus: Unit-Tests auf PHP 8.2–8.6, eine Syntax-Untergrenze auf PHP 8.0/8.1, den Integrationstest (inklusive differenziellem Lauf gegen echtes etcd im Service-Container) und die drei Doku-Prüfungen.
 
 ## Architektur und Design-Diagramme
 

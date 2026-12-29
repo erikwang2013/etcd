@@ -312,7 +312,10 @@ class MaintenanceClient
             @unlink($temp);
             throw $e;
         }
-        fclose($handle);
+        if (!fclose($handle)) {
+            @unlink($temp);
+            throw new EtcdException("Cannot flush the snapshot to {$path}");
+        }
 
         if (!@rename($temp, $path)) {
             @unlink($temp);

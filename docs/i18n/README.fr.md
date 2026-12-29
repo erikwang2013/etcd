@@ -29,7 +29,7 @@ Client PHP pour etcd v3 — transport double (HTTP complet / gRPC pour les RPC u
 
 ## Prérequis
 
-- PHP >= 8.0
+- PHP >= 8.0 (testé sur PHP 8.5/8.6)
 - serveur etcd v3.x
 - Un seul chemin HTTP suffit : ext-curl, le wrapper de flux de PHP (allow_url_fopen) ou votre propre client PSR-18 — choisi automatiquement, avec une erreur claire si aucun n'est disponible
 
@@ -495,10 +495,12 @@ return [
 
 Utilisation :
 
+Vérifié sur ThinkPHP 8.1 : `php think service:discover` se termine sans erreur et le conteneur résout `'etcd'` et `EtcdClient::class` vers la même instance de client.
+
 ```php
 // via la Facade
-use think\facade\Etcd;
-Etcd::kv()->put('/key', 'value');
+use Erikwang2013\Etcd\Adapter\ThinkPHP\Facade;
+Facade::kv()->put('/key', 'value');
 
 // via le conteneur
 app('etcd')->kv()->get('/key');
@@ -665,11 +667,13 @@ erikwang2013/etcd/
 
 ```bash
 composer install
-vendor/bin/phpunit --no-coverage tests/Unit     # tests unitaires (stubs en mémoire)
+vendor/bin/phpunit --no-coverage tests/Unit     # tests unitaires (stubs en mémoire, 277 tests / 1141 assertions)
 
 # intégration : la suite embarque sa propre passerelle factice qui reproduit la vraie (framing chunked + enveloppe {"result":…} + int64 en chaînes)
 php -d zend.assertions=1 -d assert.exception=1 tests/transport_test.php
 ```
+
+La suite compte actuellement 277 tests unitaires / 1141 assertions et 41 cas d'intégration ; tout passe sur PHP 8.5.6 et 8.6.1 (8.6 n'affiche qu'un seul avertissement de dépréciation provenant de `google/protobuf` lui-même).
 
 **Vérification sur un vrai cluster (recommandée) :** donnez à la même suite l'adresse d'un etcd réel — elle exécute les mêmes cas et vérifie que la passerelle factice et la vraie concordent (framing, enveloppe, encodage int64) :
 
@@ -695,7 +699,7 @@ python3 scripts/i18n/build_diagrams.py --check --all   # schémas en 13 langues 
 python3 scripts/i18n/sync_zh_readme.py --check  # copie zh synchronisée avec le README racine
 ```
 
-La CI (`.github/workflows/ci.yml`) exécute tout cela : tests unitaires sur PHP 8.2/8.3, plancher syntaxique sur PHP 8.0/8.1, la suite d'intégration (dont le passage différentiel contre un etcd réel dans un conteneur de service) et les trois vérifications documentaires.
+La CI (`.github/workflows/ci.yml`) exécute tout cela : tests unitaires sur PHP 8.2–8.6, plancher syntaxique sur PHP 8.0/8.1, la suite d'intégration (dont le passage différentiel contre un etcd réel dans un conteneur de service) et les trois vérifications documentaires.
 
 ## Architecture et diagrammes
 

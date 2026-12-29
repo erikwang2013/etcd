@@ -48,7 +48,7 @@ PHP etcd v3 客户端 —— 双模传输（HTTP 全功能 / gRPC 一元 RPC）�
 
 ## 要求
 
-- PHP >= 8.0
+- PHP >= 8.0（PHP 8.5/8.6 已验证）
 - etcd v3.x 服务端
 - HTTP 通道任选其一即可：ext-curl、PHP 流封装（allow_url_fopen）、或自备 PSR-18 客户端 —— 自动选择，都不可用时给出明确提示
 
@@ -518,12 +518,14 @@ return [
 
 2. 创建 `config/etcd.php` 配置文件。
 
+已在 ThinkPHP 8.1 上验证：`php think service:discover` 正常退出，容器中 `'etcd'` 与 `EtcdClient::class` 解析为同一个客户端实例。
+
 使用：
 
 ```php
 // Facade 方式
-use think\facade\Etcd;
-Etcd::kv()->put('/key', 'value');
+use Erikwang2013\Etcd\Adapter\ThinkPHP\Facade;
+Facade::kv()->put('/key', 'value');
 
 // 容器方式
 app('etcd')->kv()->get('/key');
@@ -690,11 +692,13 @@ erikwang2013/etcd/
 
 ```bash
 composer install
-vendor/bin/phpunit --no-coverage tests/Unit     # 单元测试（内存桩）
+vendor/bin/phpunit --no-coverage tests/Unit     # 单元测试（内存桩，277 用例 / 1141 断言）
 
 # 集成测试：自带一个忠实于真实网关的假网关（chunked 分帧 + {"result":…} 信封 + int64 字符串）
 php -d zend.assertions=1 -d assert.exception=1 tests/transport_test.php
 ```
+
+当前单元测试 277 个用例 / 1141 条断言，集成套件 41 个用例；在 PHP 8.5.6 与 8.6.1 上均全部通过（8.6 仅有 `google/protobuf` 自身一处弃用提示）。
 
 **对真实集群验证（推荐）**：给同一个套件一个真 etcd 地址，它会跑同一批用例，并断言假网关与真网关的行为一致（分帧、信封、int64 编码）：
 
@@ -720,7 +724,7 @@ python3 scripts/i18n/build_diagrams.py --check --all   # 13 语言设计图：�
 python3 scripts/i18n/sync_zh_readme.py --check  # zh 副本与根 README 同步
 ```
 
-CI（`.github/workflows/ci.yml`）会跑上面全部内容：单测 PHP 8.2/8.3 矩阵、PHP 8.0/8.1 的语法底线、
+CI（`.github/workflows/ci.yml`）会跑上面全部内容：单测 PHP 8.2–8.6 矩阵、PHP 8.0/8.1 的语法底线、
 集成（含对服务容器里真实 etcd 的差分）、以及这三条文档校验。
 
 ## 架构与设计图

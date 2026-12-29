@@ -29,7 +29,7 @@ PHP etcd v3 클라이언트 —— 이중 모드 전송(HTTP 전체 기능 / gRP
 
 ## 요구 사항
 
-- PHP >= 8.0
+- PHP >= 8.0 (PHP 8.5/8.6 검증 완료)
 - etcd v3.x 서버
 - HTTP 경로 중 하나면 충분합니다: ext-curl, PHP 스트림 래퍼(allow_url_fopen), 또는 직접 준비한 PSR-18 클라이언트 — 자동 선택되며 모두 불가능하면 명확한 오류를 줍니다
 
@@ -495,10 +495,12 @@ return [
 
 사용:
 
+ThinkPHP 8.1에서 검증: `php think service:discover`가 정상 종료되고, 컨테이너에서 `'etcd'`와 `EtcdClient::class`가 같은 클라이언트 인스턴스로 해석됩니다.
+
 ```php
 // Facade 방식
-use think\facade\Etcd;
-Etcd::kv()->put('/key', 'value');
+use Erikwang2013\Etcd\Adapter\ThinkPHP\Facade;
+Facade::kv()->put('/key', 'value');
 
 // 컨테이너 방식
 app('etcd')->kv()->get('/key');
@@ -665,11 +667,13 @@ erikwang2013/etcd/
 
 ```bash
 composer install
-vendor/bin/phpunit --no-coverage tests/Unit     # 단위 테스트(인메모리 스텁)
+vendor/bin/phpunit --no-coverage tests/Unit     # 단위 테스트(인메모리 스텁, 277개 / 1141개 어설션)
 
 # 통합: 실제 게이트웨이를 그대로 흉내 내는 자체 가짜 게이트웨이 포함(chunked 프레이밍 + {"result":…} 봉투 + int64 문자열)
 php -d zend.assertions=1 -d assert.exception=1 tests/transport_test.php
 ```
+
+현재 단위 테스트 277개 / 어설션 1141개, 통합 스위트 41개 케이스이며 PHP 8.5.6과 8.6.1에서 모두 통과합니다(8.6은 `google/protobuf` 자체의 폐기 예고 1건만 표시).
 
 **실제 클러스터로 검증(권장):** 같은 스위트에 살아 있는 etcd 주소를 주면 같은 케이스를 실행하고 가짜 게이트웨이와 실제가 일치하는지(프레이밍·봉투·int64 인코딩) 확인합니다:
 
@@ -695,7 +699,7 @@ python3 scripts/i18n/build_diagrams.py --check --all   # 13개 언어 설계도:
 python3 scripts/i18n/sync_zh_readme.py --check  # zh 사본이 루트 README와 동기화
 ```
 
-CI(`.github/workflows/ci.yml`)가 위 전부를 실행합니다: PHP 8.2/8.3 단위 테스트, PHP 8.0/8.1 문법 하한, 통합(서비스 컨테이너의 실제 etcd 대상 차분 포함), 그리고 세 가지 문서 검사.
+CI(`.github/workflows/ci.yml`)가 위 전부를 실행합니다: PHP 8.2–8.6 단위 테스트, PHP 8.0/8.1 문법 하한, 통합(서비스 컨테이너의 실제 etcd 대상 차분 포함), 그리고 세 가지 문서 검사.
 
 ## 아키텍처와 설계도
 

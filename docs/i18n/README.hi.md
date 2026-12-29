@@ -29,7 +29,7 @@ PHP etcd v3 क्लाइंट —— दोहरा मोड ट्रा�
 
 ## आवश्यकताएँ
 
-- PHP >= 8.0
+- PHP >= 8.0 (PHP 8.5/8.6 पर परीक्षित)
 - etcd v3.x सर्वर
 - कोई एक HTTP रास्ता काफ़ी है: ext-curl, PHP stream wrapper (allow_url_fopen), या आपका अपना PSR-18 क्लाइंट — अपने-आप चुना जाता है, और कोई न हो तो साफ़ त्रुटि देता है
 
@@ -495,10 +495,12 @@ return [
 
 इस्तेमाल:
 
+ThinkPHP 8.1 पर सत्यापित: `php think service:discover` बिना त्रुटि समाप्त होता है, और कंटेनर `'etcd'` तथा `EtcdClient::class` को एक ही क्लाइंट इंस्टेंस में हल करता है।
+
 ```php
 // Facade तरीक़ा
-use think\facade\Etcd;
-Etcd::kv()->put('/key', 'value');
+use Erikwang2013\Etcd\Adapter\ThinkPHP\Facade;
+Facade::kv()->put('/key', 'value');
 
 // कंटेनर तरीक़ा
 app('etcd')->kv()->get('/key');
@@ -665,11 +667,13 @@ erikwang2013/etcd/
 
 ```bash
 composer install
-vendor/bin/phpunit --no-coverage tests/Unit     # यूनिट टेस्ट (इन-मेमोरी स्टब)
+vendor/bin/phpunit --no-coverage tests/Unit     # यूनिट टेस्ट (इन-मेमोरी स्टब, 277 टेस्ट / 1141 असर्शन)
 
 # इंटीग्रेशन: सूट अपना नक़ली गेटवे साथ लाता है जो असली जैसा व्यवहार करता है (chunked फ़्रेमिंग + {"result":…} लिफ़ाफ़ा + int64 स्ट्रिंग में)
 php -d zend.assertions=1 -d assert.exception=1 tests/transport_test.php
 ```
+
+वर्तमान में सूट में 277 यूनिट टेस्ट / 1141 असर्शन और 41 इंटीग्रेशन केस हैं; PHP 8.5.6 और 8.6.1 दोनों पर सभी पास होते हैं (8.6 पर केवल `google/protobuf` स्वयं की एक डेप्रिकेशन चेतावनी दिखती है)।
 
 **असली क्लस्टर पर सत्यापन (अनुशंसित):** उसी सूट को असली etcd का पता दें — वही केस चलेंगे और जाँचा जाएगा कि नक़ली और असली गेटवे एक जैसे हैं (फ़्रेमिंग, लिफ़ाफ़ा, int64 एन्कोडिंग):
 
@@ -695,7 +699,7 @@ python3 scripts/i18n/build_diagrams.py --check --all   # 13 भाषाओं �
 python3 scripts/i18n/sync_zh_readme.py --check  # zh प्रति रूट README के साथ सिंक
 ```
 
-CI (`.github/workflows/ci.yml`) यह सब चलाता है: PHP 8.2/8.3 पर यूनिट टेस्ट, PHP 8.0/8.1 पर सिंटैक्स फ़्लोर, इंटीग्रेशन (सर्विस कंटेनर में असली etcd के विरुद्ध डिफ़रेंशियल सहित), और वे तीन दस्तावेज़ जाँचें।
+CI (`.github/workflows/ci.yml`) यह सब चलाता है: PHP 8.2–8.6 पर यूनिट टेस्ट, PHP 8.0/8.1 पर सिंटैक्स फ़्लोर, इंटीग्रेशन (सर्विस कंटेनर में असली etcd के विरुद्ध डिफ़रेंशियल सहित), और वे तीन दस्तावेज़ जाँचें।
 
 ## आर्किटेक्चर और डिज़ाइन आरेख
 

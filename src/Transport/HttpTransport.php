@@ -123,8 +123,12 @@ class HttpTransport implements TransportInterface
      * write and reports the wrong branch (measured: a CAS that won was reported
      * as failed).
      */
-    /** Read timeout for the stream watch driver; it is the event latency there. */
-    private const STREAM_READ_TIMEOUT_US = 200000;
+    /**
+     * Poll interval for non-blocking stream reads. Blocking reads on the http
+     * wrapper ignore timeouts while data trickles, so cancel and deadline
+     * checks only stay responsive if we poll.
+     */
+    private const STREAM_POLL_INTERVAL_US = 20000;
 
     /**
      * Largest NDJSON frame this transport will buffer. etcd's default max
@@ -488,21 +492,17 @@ class HttpTransport implements TransportInterface
         ]);
         $this->applyCurlTlsOptions($ch);
 
-        try {
-            $result = curl_exec($ch);
-            if ($pending !== null) {
-                throw $pending;
-            }
-            if ($result === false) {
-                throw new ConnectionException('watch stream failed: ' . curl_error($ch), retryable: true);
-            }
-            if ($status !== 200) {
-                // A redirect means we asked the wrong address; following it
-                // would replay the watch (and its auth header) somewhere else.
-                $this->throwForStatus($status, $errorBody, '/v3/watch', false);
-            }
-        } finally {
-            curl_close($ch);
+        $result = curl_exec($ch);
+        if ($pending !== null) {
+            throw $pending;
+        }
+        if ($result === false) {
+            throw new ConnectionException('watch stream failed: ' . curl_error($ch), retryable: true);
+        }
+        if ($status !== 200) {
+            // A redirect means we asked the wrong address; following it
+            // would replay the watch (and its auth header) somewhere else.
+            $this->throwForStatus($status, $errorBody, '/v3/watch', false);
         }
     }
 
@@ -532,6 +532,7 @@ class HttpTransport implements TransportInterface
             'ssl' => $this->config['options']['ssl'] ?? ['verify_peer' => true],
         ]);
 
+        self::clearResponseHeaders();
         $stream = @fopen($url, 'r', false, $context);
         if ($stream === false) {
             $reason = error_get_last()['message'] ?? 'unknown error';
@@ -541,7 +542,10 @@ class HttpTransport implements TransportInterface
             );
         }
 
-        $status = self::statusFromHeaders($http_response_header ?? []);
+        $headers = function_exists('http_get_last_response_headers')
+            ? (http_get_last_response_headers() ?? [])
+            : ($http_response_header ?? []);
+        $status = self::statusFromHeaders($headers);
         if ($status !== 200) {
             $body = (string) @stream_get_contents($stream, 8192);
             fclose($stream);
@@ -550,14 +554,10 @@ class HttpTransport implements TransportInterface
             $this->throwForStatus($status, $body, '/v3/watch', false);
         }
 
-        // PHP's http wrapper buffers a chunked response and only hands over
-        // what it has when the *read timeout* expires, so this value IS the
-        // event latency on this driver (measured: 1s → 1.00s, 0.2s → 0.20s).
-        // 200 ms trades five cheap wakeups per second while idle for sub-second
-        // delivery; the cURL driver has no such latency. A connection that dies
-        // without a FIN is only noticed by TCP itself.
-        stream_set_blocking($stream, true);
-        stream_set_timeout($stream, 0, self::STREAM_READ_TIMEOUT_US);
+        // Non-blocking reads: the http wrapper only returns a chunked body on
+        // timeout or EOF when blocking, so a busy stream would buffer events
+        // and a shutdown could wait for the next idle gap on a quiet key.
+        stream_set_blocking($stream, false);
 
         $buffer = '';
         try {
@@ -567,15 +567,13 @@ class HttpTransport implements TransportInterface
                     if (feof($stream)) {
                         break;      // server closed the stream → reconnect
                     }
-                    // Idle tick: nothing arrived within the timeout. Check the
-                    // cancel flag here too — a shutdown must not wait for the
-                    // next event on a quiet key.
                     if (self::isCanceled($options)) {
                         throw new WatchCanceled('watch canceled by handle');
                     }
                     if ($chunk === false && !(stream_get_meta_data($stream)['timed_out'] ?? false)) {
                         throw new ConnectionException('watch stream read failed', retryable: true);
                     }
+                    usleep(self::STREAM_POLL_INTERVAL_US);
                     continue;
                 }
                 $buffer .= $chunk;
@@ -757,19 +755,15 @@ class HttpTransport implements TransportInterface
                         },
                     ]);
                     $this->applyCurlTlsOptions($ch);
-                    try {
-                        $result = curl_exec($ch);
-                        if ($pending !== null) {
-                            throw $pending;
-                        }
-                        if ($result === false) {
-                            throw new ConnectionException('stream failed: ' . curl_error($ch), retryable: true);
-                        }
-                        if ($status !== 200) {
-                            $this->throwForStatus($status, $errorBody, $path, false);
-                        }
-                    } finally {
-                        curl_close($ch);
+                    $result = curl_exec($ch);
+                    if ($pending !== null) {
+                        throw $pending;
+                    }
+                    if ($result === false) {
+                        throw new ConnectionException('stream failed: ' . curl_error($ch), retryable: true);
+                    }
+                    if ($status !== 200) {
+                        $this->throwForStatus($status, $errorBody, $path, false);
                     }
                     self::drainBlobs($buffer, $onBlob, true);
                     return;
@@ -886,6 +880,7 @@ class HttpTransport implements TransportInterface
             'ssl' => $this->config['options']['ssl'] ?? ['verify_peer' => true],
         ]);
 
+        self::clearResponseHeaders();
         $stream = @fopen($url, 'r', false, $context);
         if ($stream === false) {
             $reason = error_get_last()['message'] ?? 'unknown error';
@@ -896,14 +891,16 @@ class HttpTransport implements TransportInterface
         }
 
         try {
-            $status = self::statusFromHeaders($http_response_header ?? []);
+            $headers = function_exists('http_get_last_response_headers')
+                ? (http_get_last_response_headers() ?? [])
+                : ($http_response_header ?? []);
+            $status = self::statusFromHeaders($headers);
             if ($status !== 200) {
                 $this->throwForStatus($status, (string) stream_get_contents($stream, 8192), $path, false);
             }
 
             $deadline = microtime(true) + $timeout;
-            stream_set_blocking($stream, true);
-            stream_set_timeout($stream, 0, self::STREAM_READ_TIMEOUT_US);
+            stream_set_blocking($stream, false);
 
             $buffer = '';
             while (true) {
@@ -913,7 +910,7 @@ class HttpTransport implements TransportInterface
                 $chunk = fread($stream, 65536);
                 if ($chunk === false) {
                     if ((stream_get_meta_data($stream)['timed_out'] ?? false) && !feof($stream)) {
-                        continue;   // idle tick; the deadline check above cuts it off
+                        continue;
                     }
                     throw new ConnectionException('snapshot stream read failed', retryable: true);
                 }
@@ -921,7 +918,8 @@ class HttpTransport implements TransportInterface
                     if (feof($stream)) {
                         break;
                     }
-                    continue;   // idle tick; buffered chunked data is released here
+                    usleep(self::STREAM_POLL_INTERVAL_US);
+                    continue;
                 }
                 $buffer .= $chunk;
                 self::drainBlobs($buffer, $onBlob);
@@ -1223,6 +1221,7 @@ class HttpTransport implements TransportInterface
             'ssl' => $this->config['options']['ssl'] ?? ['verify_peer' => true],
         ]);
 
+        self::clearResponseHeaders();
         $raw = @file_get_contents($url, false, $context);
         if ($raw === false) {
             $reason = error_get_last()['message'] ?? 'unknown error';
@@ -1232,7 +1231,21 @@ class HttpTransport implements TransportInterface
             );
         }
 
-        return [self::statusFromHeaders($http_response_header ?? []), $raw];
+        $headers = function_exists('http_get_last_response_headers')
+            ? (http_get_last_response_headers() ?? [])
+            : ($http_response_header ?? []);
+        return [self::statusFromHeaders($headers), $raw];
+    }
+
+    /**
+     * $http_response_header is deprecated in PHP 8.5; PHP 8.4+ exposes the
+     * same headers through http_get_last_response_headers().
+     */
+    private static function clearResponseHeaders(): void
+    {
+        if (function_exists('http_clear_last_response_headers')) {
+            http_clear_last_response_headers();
+        }
     }
 
     /**

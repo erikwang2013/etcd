@@ -29,8 +29,8 @@ class Install
             mkdir($configDir, 0755, true);
         }
         $configFile = $configDir . '/etcd.php';
-        if (!file_exists($configFile)) {
-            copy(__DIR__ . '/../config/etcd.php', $configFile);
+        if (!file_exists($configFile) && !copy(__DIR__ . '/../config/etcd.php', $configFile)) {
+            throw new \RuntimeException("Cannot copy etcd config to {$configFile}");
         }
         echo "erikwang2013/etcd plugin installed. Config at config/plugin/erikwang2013/etcd/etcd.php\n";
         // Etchy 随包发布，需要时用 Erikwang2013\Etcd\Mascot::path() 取

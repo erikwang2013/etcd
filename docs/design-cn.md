@@ -2,7 +2,7 @@
 
 ## 概述
 
-`erikwang2013/etcd` 是一个 PHP 8.0+ 的 etcd v3 客户端包，支持 gRPC + HTTP 双模传输，覆盖 etcd v3 全部 API，并提供 Laravel / Hyperf / ThinkPHP / Webman / Yii2 / Yii3 六大框架的一等适配。
+`erikwang2013/etcd` 是一个 PHP 8.0+（已在 PHP 8.5/8.6 验证）的 etcd v3 客户端包，支持 gRPC + HTTP 双模传输，覆盖 etcd v3 全部 API，并提供 Laravel / Hyperf / ThinkPHP / Webman / Yii2 / Yii3 六大框架的一等适配。
 
 ## 设计目标
 
@@ -10,7 +10,7 @@
 - **全功能覆盖**：KV 存储、Watch 监听、Lease 租约、Auth 认证授权、Cluster 集群管理、Maintenance 运维操作、Election 选举、Lock 分布式锁
 - **框架无关核心**：不绑定任何框架；HTTP 通道按 ext-curl → PHP 流封装 → PSR-18 自动降级，PSR 接口本身是可选的
 - **框架适配层**：为每个目标框架提供符合其插件规范的适配器（ServiceProvider / Facade / ConfigProvider 等）
-- **PHP 8.0+**：利用严格类型、构造器属性提升、联合类型等现代 PHP 特性
+- **PHP 8.0+**：利用严格类型、构造器属性提升、联合类型等现代 PHP 特性；兼容 PHP 8.5/8.6（CI 单测矩阵覆盖 8.2–8.6）
 
 ## 架构总览
 
@@ -95,7 +95,7 @@ watchPrefix(prefix, callback, [...])
 ```
 
 **断线重连机制：**  
-`HttpTransport::watch()` 在检测到 EOF 时自动从 `lastRevision` 重建连接，并随机选择新端点，确保不丢事件且支持故障转移。cURL 驱动通过写回调与进度回调边收边分帧；流驱动采用阻塞读 + 200ms 短超时轮询取消信号。**不使用 `stream_select`**（chunked 响应的 dechunk 过滤器会让 PHP 8 抛 `ValueError`）。
+`HttpTransport::watch()` 在检测到 EOF 时自动从 `lastRevision` 重建连接，并随机选择新端点，确保不丢事件且支持故障转移。cURL 驱动通过写回调与进度回调边收边分帧；流驱动采用非阻塞读 + 20ms 轮询，让取消信号与超时在数据持续滴流时也能及时生效。**不使用 `stream_select`**（chunked 响应的 dechunk 过滤器会让 PHP 8 抛 `ValueError`）。
 
 **回调事件格式：**
 ```php
@@ -204,7 +204,7 @@ interface TransportInterface {
 - **端点路径：** `/v3/kv/put`, `/v3/kv/range`, `/v3/watch` 等
 - **HTTP 通道（自动降级）：** ext-curl → PHP 流封装（`file_get_contents` + `stream_context`）→ PSR-18 `ClientInterface` + PSR-17 工厂。
   三者都不可用时抛 `ConnectionException` 并说明启用方式；`config['driver']` 可强制指定 `curl` / `stream`（`options.ssl` 对 curl 与流封装都生效，PSR-18 路径的 TLS 由调用方的客户端负责）。
-- **Watch：** cURL 写回调（默认驱动）或阻塞读 + 短超时（流驱动）。**不能用 `stream_select`**：真实 etcd 的 `/v3/watch` 是 chunked 响应，PHP 的 http 封装会挂 dechunk 过滤器，带过滤器的流无法转成可 select 的 fd，PHP 8 直接抛 `ValueError`。
+- **Watch：** cURL 写回调（默认驱动）或非阻塞读 + 20ms 轮询（流驱动，数据持续滴流时超时/取消仍生效）。**不能用 `stream_select`**：真实 etcd 的 `/v3/watch` 是 chunked 响应，PHP 的 http 封装会挂 dechunk 过滤器，带过滤器的流无法转成可 select 的 fd，PHP 8 直接抛 `ValueError`。
 - **认证：** etcd v3 只认 `/v3/auth/authenticate` 换来的 token（裸 `Authorization: <token>`，不接受 Basic，也不接受 `Bearer` 前缀）。配置 `auth` 后自动换取并缓存，401 时重认证一次。
 - **重试：** 只在"请求根本没到达服务端"（拒绝连接 / DNS 失败）时重试；只读接口额外容忍 5xx 与超时。写操作遇 5xx/超时不重试——重放会让 CAS 被应用两次并返回错误的分支结果。
 
@@ -256,9 +256,10 @@ RuntimeException
 
 ### ThinkPHP
 
-- **入口：** `think\Service` + `think\Facade`
+- **入口：** `think\Service` + `think\Facade`（适配器提供 `Service` / `Facade`，不注册全局 helper）
 - **注册：** 在 `app/service.php` 中手动注册
-- **使用：** `app('etcd')` 或 `Etcd::kv()->put(...)`
+- **使用：** `app('etcd')` 或 `Erikwang2013\Etcd\Adapter\ThinkPHP\Facade::kv()->put(...)`
+- **验证：** ThinkPHP 8.1 下 `php think service:discover` 正常退出，容器中 `'etcd'` 与 `EtcdClient::class` 指向同一客户端实例
 
 ### Webman
 
