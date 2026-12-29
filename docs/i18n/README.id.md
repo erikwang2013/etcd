@@ -29,7 +29,7 @@ Klien etcd v3 untuk PHP —— transport dua mode (HTTP fitur penuh / gRPC RPC u
 
 ## Persyaratan
 
-- PHP >= 8.0
+- PHP >= 8.0 (teruji di PHP 8.5/8.6)
 - Server etcd v3.x
 - Cukup satu jalur HTTP: ext-curl, stream wrapper PHP (allow_url_fopen), atau klien PSR-18 Anda sendiri — dipilih otomatis, dengan pesan jelas bila tidak ada
 
@@ -495,10 +495,12 @@ return [
 
 Pemakaian:
 
+Terverifikasi di ThinkPHP 8.1: `php think service:discover` selesai tanpa galat dan kontainer me-resolve `'etcd'` serta `EtcdClient::class` ke instance klien yang sama.
+
 ```php
 // cara Facade
-use think\facade\Etcd;
-Etcd::kv()->put('/key', 'value');
+use Erikwang2013\Etcd\Adapter\ThinkPHP\Facade;
+Facade::kv()->put('/key', 'value');
 
 // cara container
 app('etcd')->kv()->get('/key');
@@ -665,11 +667,13 @@ erikwang2013/etcd/
 
 ```bash
 composer install
-vendor/bin/phpunit --no-coverage tests/Unit     # uji unit (stub di memori)
+vendor/bin/phpunit --no-coverage tests/Unit     # uji unit (stub di memori, 277 tes / 1141 asersi)
 
 # integrasi: suite membawa gateway palsu sendiri yang meniru yang asli (framing chunked + amplop {"result":…} + int64 sebagai string)
 php -d zend.assertions=1 -d assert.exception=1 tests/transport_test.php
 ```
+
+Saat ini suite berisi 277 uji unit / 1141 asersi dan 41 kasus integrasi; semuanya lulus di PHP 8.5.6 dan 8.6.1 (8.6 hanya menampilkan satu peringatan deprekasi dari `google/protobuf` sendiri).
 
 **Verifikasi terhadap klaster nyata (disarankan):** beri suite yang sama alamat etcd nyata — ia menjalankan kasus yang sama dan memastikan gateway palsu dan asli sepakat (framing, amplop, penyandian int64):
 
@@ -695,7 +699,7 @@ python3 scripts/i18n/build_diagrams.py --check --all   # diagram dalam 13 bahasa
 python3 scripts/i18n/sync_zh_readme.py --check  # salinan zh sinkron dengan README akar
 ```
 
-CI (`.github/workflows/ci.yml`) menjalankan semuanya: uji unit di PHP 8.2/8.3, batas sintaks di PHP 8.0/8.1, suite integrasi (termasuk lintasan diferensial terhadap etcd nyata di kontainer layanan), dan tiga pemeriksaan dokumentasi itu.
+CI (`.github/workflows/ci.yml`) menjalankan semuanya: uji unit di PHP 8.2–8.6, batas sintaks di PHP 8.0/8.1, suite integrasi (termasuk lintasan diferensial terhadap etcd nyata di kontainer layanan), dan tiga pemeriksaan dokumentasi itu.
 
 ## Arsitektur dan Diagram Desain
 

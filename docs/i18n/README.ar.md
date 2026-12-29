@@ -29,7 +29,7 @@
 
 ## المتطلبات
 
-- PHP >= 8.0
+- PHP >= 8.0 (مُختبر على PHP 8.5/8.6)
 - خادم etcd v3.x
 - يكفي أحد مسارات HTTP: ext-curl أو غلاف التدفقات في PHP (allow_url_fopen) أو عميل PSR-18 خاص بك — يُختار تلقائيًا، مع رسالة واضحة عند عدم توفر أي منها
 
@@ -495,10 +495,12 @@ return [
 
 الاستخدام:
 
+تم التحقق على ThinkPHP 8.1: ينتهي `php think service:discover` بنجاح، وتحل الحاوية `'etcd'` و`EtcdClient::class` إلى نفس نسخة العميل.
+
 ```php
 // عبر Facade
-use think\facade\Etcd;
-Etcd::kv()->put('/key', 'value');
+use Erikwang2013\Etcd\Adapter\ThinkPHP\Facade;
+Facade::kv()->put('/key', 'value');
 
 // عبر الحاوية
 app('etcd')->kv()->get('/key');
@@ -665,11 +667,13 @@ erikwang2013/etcd/
 
 ```bash
 composer install
-vendor/bin/phpunit --no-coverage tests/Unit     # اختبارات وحدة (بدائل في الذاكرة)
+vendor/bin/phpunit --no-coverage tests/Unit     # اختبارات وحدة (بدائل في الذاكرة، 277 اختبارًا / 1141 تأكيدًا)
 
 # التكامل: تُحضر المجموعة بوابتها الوهمية التي تحاكي الحقيقية (تأطير chunked + غلاف {"result":…} + int64 كسلاسل)
 php -d zend.assertions=1 -d assert.exception=1 tests/transport_test.php
 ```
+
+تضم المجموعة حاليًا 277 اختبار وحدة / 1141 تأكيدًا و41 حالة تكامل؛ وتمر جميعها على PHP 8.5.6 و8.6.1 (على 8.6 يظهر تحذير إهمال واحد فقط من `google/protobuf` نفسه).
 
 **التحقق على عنقود حقيقي (مستحسن):** أعطِ المجموعة نفسها عنوان etcd حقيقي — ستُشغّل الحالات ذاتها وتتحقق من تطابق البوابة الوهمية والحقيقية (التأطير، الغلاف، ترميز int64):
 
@@ -695,7 +699,7 @@ python3 scripts/i18n/build_diagrams.py --check --all   # مخططات بـ 13 ل
 python3 scripts/i18n/sync_zh_readme.py --check  # نسخة zh متزامنة مع README الجذر
 ```
 
-تُشغّل CI (`.github/workflows/ci.yml`) كل ما سبق: اختبارات وحدة على PHP 8.2/8.3، وحد أدنى نحوي على PHP 8.0/8.1، ومجموعة التكامل (مع تمرير تفاضلي مقابل etcd حقيقي في حاوية خدمة)، وتلك الفحوص الثلاثة للتوثيق.
+تُشغّل CI (`.github/workflows/ci.yml`) كل ما سبق: اختبارات وحدة على PHP 8.2–8.6، وحد أدنى نحوي على PHP 8.0/8.1، ومجموعة التكامل (مع تمرير تفاضلي مقابل etcd حقيقي في حاوية خدمة)، وتلك الفحوص الثلاثة للتوثيق.
 
 ## المعمارية والمخططات
 

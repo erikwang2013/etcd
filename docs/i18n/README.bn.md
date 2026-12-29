@@ -29,7 +29,7 @@ PHP etcd v3 ক্লায়েন্ট —— দ্বৈত মোড ট�
 
 ## প্রয়োজনীয়তা
 
-- PHP >= 8.0
+- PHP >= 8.0 (PHP 8.5/8.6-এ পরীক্ষিত)
 - etcd v3.x সার্ভার
 - যেকোনো একটি HTTP পথই যথেষ্ট: ext-curl, PHP stream wrapper (allow_url_fopen), বা আপনার নিজের PSR-18 ক্লায়েন্ট — স্বয়ংক্রিয়ভাবে বেছে নেওয়া হয়, কোনোটিই না থাকলে স্পষ্ট ত্রুটি দেয়
 
@@ -495,10 +495,12 @@ return [
 
 ব্যবহার:
 
+ThinkPHP 8.1-এ যাচাই করা হয়েছে: `php think service:discover` ত্রুটি ছাড়াই শেষ হয় এবং কন্টেইনার `'etcd'` ও `EtcdClient::class`-কে একই ক্লায়েন্ট ইনস্ট্যান্সে রিজলভ করে।
+
 ```php
 // Facade পদ্ধতি
-use think\facade\Etcd;
-Etcd::kv()->put('/key', 'value');
+use Erikwang2013\Etcd\Adapter\ThinkPHP\Facade;
+Facade::kv()->put('/key', 'value');
 
 // কন্টেইনার পদ্ধতি
 app('etcd')->kv()->get('/key');
@@ -665,11 +667,13 @@ erikwang2013/etcd/
 
 ```bash
 composer install
-vendor/bin/phpunit --no-coverage tests/Unit     # ইউনিট টেস্ট (ইন-মেমোরি স্টাব)
+vendor/bin/phpunit --no-coverage tests/Unit     # ইউনিট টেস্ট (ইন-মেমোরি স্টাব, 277টি টেস্ট / 1141টি অ্যাসার্শন)
 
 # ইন্টিগ্রেশন: স্যুটটি নিজের নকল গেটওয়ে নিয়ে আসে যা আসলটির মতো আচরণ করে (chunked ফ্রেমিং + {"result":…} খাম + int64 স্ট্রিং)
 php -d zend.assertions=1 -d assert.exception=1 tests/transport_test.php
 ```
+
+বর্তমানে স্যুটে 277টি ইউনিট টেস্ট / 1141টি অ্যাসার্শন ও 41টি ইন্টিগ্রেশন কেস আছে; PHP 8.5.6 ও 8.6.1 উভয়েই সবগুলো পাস করে (8.6-এ শুধু `google/protobuf`-এর নিজের একটি ডেপ্রিকেশন সতর্কতা দেখা যায়)।
 
 **আসল ক্লাস্টারে যাচাই (প্রস্তাবিত):** একই স্যুটকে আসল etcd-এর ঠিকানা দিন — একই কেস চলবে এবং যাচাই হবে নকল ও আসল গেটওয়ে মিলে (ফ্রেমিং, খাম, int64 এনকোডিং):
 
@@ -695,7 +699,7 @@ python3 scripts/i18n/build_diagrams.py --check --all   # ১৩ ভাষার 
 python3 scripts/i18n/sync_zh_readme.py --check  # zh কপি রুট README-এর সঙ্গে সিঙ্ক
 ```
 
-CI (`.github/workflows/ci.yml`) উপরের সবকিছু চালায়: PHP 8.2/8.3-এ ইউনিট টেস্ট, PHP 8.0/8.1-এ সিনট্যাক্স ফ্লোর, ইন্টিগ্রেশন (সার্ভিস কন্টেইনারে আসল etcd-এর বিপরীতে ডিফারেনশিয়ালসহ), এবং ওই তিনটি ডকুমেন্ট যাচাই।
+CI (`.github/workflows/ci.yml`) উপরের সবকিছু চালায়: PHP 8.2–8.6-এ ইউনিট টেস্ট, PHP 8.0/8.1-এ সিনট্যাক্স ফ্লোর, ইন্টিগ্রেশন (সার্ভিস কন্টেইনারে আসল etcd-এর বিপরীতে ডিফারেনশিয়ালসহ), এবং ওই তিনটি ডকুমেন্ট যাচাই।
 
 ## আর্কিটেকচার ও ডিজাইন ডায়াগ্রাম
 
